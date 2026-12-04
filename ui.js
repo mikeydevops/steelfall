@@ -542,6 +542,7 @@ VIEW.title = function () {
     '<button data-act="sound">Sound: ' + (S.set.sound ? 'on' : 'off') + '</button>' +
     '<button data-act="music">Music: ' + (S.set.music ? 'on' : 'off') + '<small>A theme for the sector and one for every world</small></button>' +
     '<button data-act="autodrop">Auto drop: ' + (S.set.autodrop ? 'on' : 'off') + '<small>Pods land on the suggested zones without asking</small></button>' +
+    '<button data-act="autopush">Auto push: ' + (S.set.autopush ? 'on' : 'off') + '<small>Cleared zones push into new ground without asking</small></button>' +
     '</div><input type="file" id="impfile" accept=".json,application/json" hidden></div>';
 };
 
@@ -1136,7 +1137,7 @@ VIEW.brief = function () {
       '<div class="tra"><button data-act="topod" data-id="' + t.id + '" class="sm' + (inPod ? ' on' : '') + '">Pod</button><button data-act="tores" data-id="' + t.id + '" class="sm' + (inRes ? ' on' : '') + '">Reserve</button>' + sheetBtn(t).replace('Character sheet', 'Sheet') + '</div>';
     h += tcard(t, '<div class="tags">' + tags + bondTags(G, t) + '</div>' + act, inPod ? 'inpod' : inRes ? 'inres' : '');
   });
-  h += '</div></section></main><footer class="launch"><span>' + (seats ? podT.length + (used > 1 ? ' in ' + used + ' pods, ' : ' in the pod, ') + S.res.length + ' in reserve, ' + G.slots.length + ' call-ins' : 'Put at least one trooper in the pod') + '</span><button data-act="autodrop" class="ghost" title="On: every pod lands on a suggested landing zone the moment the battle opens, with the last formation. Off: you pick each zone.">Auto drop: ' + (S.set.autodrop ? 'on' : 'off') + '</button><button data-act="launch" class="big' + (seats ? '' : ' off') + '">Launch the pod' + (used > 1 ? 's' : '') + '</button></footer>';
+  h += '</div></section></main><footer class="launch"><span>' + (seats ? podT.length + (used > 1 ? ' in ' + used + ' pods, ' : ' in the pod, ') + S.res.length + ' in reserve, ' + G.slots.length + ' call-ins' : 'Put at least one trooper in the pod') + '</span><button data-act="autodrop" class="ghost" title="On: every pod lands on a suggested landing zone the moment the battle opens, with the last formation. Off: you pick each zone.">Auto drop: ' + (S.set.autodrop ? 'on' : 'off') + '</button><button data-act="autopush" class="ghost" title="On: a cleared zone pushes into new ground without asking, and a dead boss with hostiles left means clearing the field first. Off: you choose each time.">Auto push: ' + (S.set.autopush ? 'on' : 'off') + '</button><button data-act="launch" class="big' + (seats ? '' : ' off') + '">Launch the pod' + (used > 1 ? 's' : '') + '</button></footer>';
   return h;
 };
 
@@ -1242,7 +1243,8 @@ var HOW = '<h2>How to play</h2>' +
   'Hostiles evolve: one left awake for ' + T.evoTime + ' seconds, or one that downs a trooper, becomes Evolved, with ' + Math.round((T.evoHp - 1) * 100) + '% more health, ' + Math.round((T.evoDmg - 1) * 100) + '% more damage and its faction\'s trait: the Brood regrow, the Severed bolt on plate, the Choir refit shields, the Veiled speed up. Later it can become an Apex. From tier 9 every faction fields a catalyst (Mutagen, Armorer, Refit Node, Shaper) that makes those near it change ' + T.evoAuraMul + ' times as fast: one to a fight, two from tier ' + T.catCap2 + ', and never in a wave. On a hold, and in any wave, hostiles change at half pace. On the four outer worlds they change 30% faster and the boss arrives already evolved, with half the usual boost. ' +
   'Between drops the enemy adapts: once one damage type has been half or more of what hurt a faction lately, that faction takes ' + Math.round(T.adaptCut * 100) + '% less of it, until another type takes the lead. The briefing and the Sector screen show both.</p>' +
   '<p><b>22. New ground.</b> Clear a zone, bring down its boss with the field empty, or destroy every marked structure, and the drop pauses: Take the win now, or Push into new ground. Pushing grows the map ' + D.GROW.map(function (g) { return 'to the ' + g.side; }).join(', then ') + ', with fresh camps, cover and hazards; the view pulls back to take it in, and on a small screen it pans over to show it first. ' +
-  'The win is already yours, so Extract, a wipe or the clock only end the drop early. Each stretch cleared pays ' + Math.round(T.growPay * 100) + '% more requisition and ' + T.growXp + ' more experience a trooper, with ' + T.growTime + ' more seconds on the clock; Fleet adds ' + T.growCp + ' command points and a supply drop for each push. Holds and endless waves keep their field.</p>' +
+  'The win is already yours, so Extract, a wipe or the clock only end the drop early. Each stretch cleared pays ' + Math.round(T.growPay * 100) + '% more requisition and ' + T.growXp + ' more experience a trooper, with ' + T.growTime + ' more seconds on the clock; Fleet adds ' + T.growCp + ' command points and a supply drop for each push. Holds and endless waves keep their field. ' +
+  'Auto push, switched on the title screen, in the briefing or with Always push on the card, takes the push every time without asking; when a boss falls with hostiles left it clears the field first. Extract still ends the drop whenever you want.</p>' +
   '<p><b>Saves.</b> The title screen has four save slots. A slot can be named, copied into an empty slot, written to a file, and read back in from that file. A file that is not a Steelfall campaign changes nothing.</p>' +
   '<p class="dim">Keys: 1 to 9 and 0 pick a call-in (Shift and the number makes it a priority), M uses a medipack, R or the wheel turns an air strike or the formation, Esc steps back, Space pauses, F changes speed, A hands fire control to the ship. Q Push, W Hold, E Screen, G Escort, Tab next trooper, C the whole squad, H everyone holds or pushes, Enter drops the pod.</p>';
 
@@ -1339,6 +1341,13 @@ var ACT = {
     toast(S.set.autodrop ? 'Auto drop on: pods land on the suggested zones as soon as the battle opens.' : 'Auto drop off: you pick each landing zone.');
   },
   autodropnow: function () { autoDrop(); },
+  autopush: function () {
+    S.set.autopush = !S.set.autopush; saveSet();
+    if (S.screen === 'battle') hud(true); else draw();
+    toast(S.set.autopush ? 'Auto push on: a cleared zone pushes into new ground without asking, and a dead boss means clearing the field first.' : 'Auto push off: you choose at each cleared zone.');
+  },
+  /* Always push, on the card: switches Auto push on and answers this card now */
+  autopushnow: function () { if (!S.b || !S.b.ask) return; S.set.autopush = true; saveSet(); autoPush(S.b); },
   recsort: function (d) { S.recSort = d.k; draw(); },
   recopen: function (d) { S.recOpen = S.recOpen === d.id ? null : d.id; draw(); },
   logopen: function (d) { S.logOpen = S.logOpen === +d.i ? null : +d.i; draw(); },
@@ -2010,6 +2019,7 @@ function hud(force) {
     bc.hidden = false; bc.dataset.ask = ask;
     bc.innerHTML = ask === 'grow' ? growCard(b) : '<div class="vic">Target down</div><h1>' + esc((b.bossName || 'The boss').toUpperCase()) + ' IS DEAD</h1><p>The zone is won. ' + count(b.enemies, 'hostile') + ' still on the field.</p>' +
       '<div class="bcrow"><button data-act="bosswin" class="big">Take the win now</button><button data-act="bossclear" class="big hot">Clear the field</button></div>' +
+      '<div class="bcrow"><button data-act="autopushnow" class="ghost" title="Clear the field now, and from now on push on at every cleared zone without asking (Auto push).">Always push</button></div>' +
       '<p class="bcnote">Clearing the field pays ' + Math.round(T.clearPay * 100) + '% more requisition once the last hostile falls, and every kill is more experience. The win stands whatever happens: Extract, a wipe or the clock only end the drop early. Anyone downed can still die.</p>';
     fanfare(false);
   } else if (!ask && !bc.hidden) { bc.hidden = true; bc.dataset.ask = ''; }
@@ -2027,12 +2037,23 @@ function hud(force) {
   }
 }
 
+/* Auto push: the zone is won, and the drop pushes on without the card. A dead boss with hostiles left means clearing the field;
+   new ground follows once it is empty */
+function autoPush(b) {
+  var grow = b.ask === 'grow', side = grow ? D.GROW[b.grown].side : '';
+  Sim.answer(b, true);
+  fanfare(false);
+  toast(grow ? 'Auto push: into new ground to the ' + side + '. The win is already yours.' : 'Auto push: ' + (b.bossName || 'the boss') + ' is dead, clearing the field. The win is already yours.');
+  hud(true);
+}
+
 /* the zone is won and the field can open up: take the win, or push into the new ground */
 function growCard(b) {
   var st = D.GROW[b.grown], more = b.grown + 1 < D.GROW.length;
   return '<div class="vic">' + (b.grown ? 'New ground taken' : 'Zone cleared') + '</div><h1>THE FIELD OPENS ' + st.side.toUpperCase() + '</h1>' +
     '<p>The zone is won. Scouts report ' + count(st.camps, 'camp') + ' on new ground to the ' + st.side + (b.enemies ? ', and ' + count(b.enemies, 'hostile') + ' still on this field' : '') + '.</p>' +
     '<div class="bcrow"><button data-act="growwin" class="big">Take the win now</button><button data-act="growpush" class="big hot">Push into new ground</button></div>' +
+    '<div class="bcrow"><button data-act="autopushnow" class="ghost" title="Push now, and from now on push on at every cleared zone without asking (Auto push).">Always push</button></div>' +
     '<p class="bcnote">The map grows to take it in. Clear every hostile on it for ' + Math.round(T.growPay * 100) + '% more requisition and ' + T.growXp + ' more experience a trooper, with ' + T.growTime + ' more seconds on the clock and ' + T.growCp + ' command points and a supply drop from Fleet. The win stands whatever happens: Extract, a wipe or the clock only end the drop early. Anyone downed can still die.' +
     (more ? ' Clear it and the field can open once more.' : ' This is the last stretch of ground.') + '</p>';
 }
@@ -2050,6 +2071,7 @@ function tick(dt) {
     }
     if (n >= 14) S.acc = 0;
   }
+  if (b.ask && S.set.autopush && b.phase === 'fight' && !S.paused) autoPush(b);
   if (!S.ended && b.phase !== 'deploy' && b.phase !== 'fight') { S.ended = true; S.endT = 1.4; S.ui.sid = null; S.ui.sel = []; S.ui.arm = null; }
   if (S.ended && S.endT > 0) S.endT -= dt;
   S.hudT -= dt;
@@ -2204,7 +2226,7 @@ function frame(ts) {
 function boot() {
   app = $('#app'); toastEl = $('#toast'); bg = $('#bg'); bgx = bg.getContext('2d');
   if (root.claude && typeof root.claude.use === 'function') root.claude.use('downloads').then(function (dl) { S.dl = dl || null; if (!dl && S.screen === 'title') draw(); }, function () { S.dl = null; if (S.screen === 'title') draw(); });
-  try { var st = JSON.parse(store.getItem(SET_KEY) || 'null'); if (st) { S.set.sound = !!st.sound; S.set.music = !!st.music; S.set.speed = st.speed || 1; S.set.auto = !!st.auto; S.set.autodrop = !!st.autodrop; } } catch (e) {}
+  try { var st = JSON.parse(store.getItem(SET_KEY) || 'null'); if (st) { S.set.sound = !!st.sound; S.set.music = !!st.music; S.set.speed = st.speed || 1; S.set.auto = !!st.auto; S.set.autodrop = !!st.autodrop; S.set.autopush = !!st.autopush; } } catch (e) {}
   /* music may start only after the first tap or key; it goes quiet while the tab is hidden */
   ['pointerdown', 'keydown', 'touchend'].forEach(function (ev) { root.addEventListener(ev, function () { MUS.gest = true; if (S.set.music && (!MUS.I || AC.state !== 'running')) musicSync(); }, true); });
   document.addEventListener('visibilitychange', function () {
