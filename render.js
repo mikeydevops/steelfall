@@ -430,6 +430,18 @@ function consume(b) {
       case 'alert': floatText(f.x, f.y - 40, '!', '#ff5a4a', true); rings.push({ x: f.x, y: f.y, r: 120, c: '#ff5a4a', t: 0, life: 0.8 }); R.sound && R.sound('alert'); break;
       case 'mark': rings.push({ x: f.x, y: f.y, r: 30, c: '#ff3a5a', t: 0, life: 0.5, rev: 1 }); break;
       case 'muzzle': spark(f.x + Math.cos(f.a) * 12, f.y + Math.sin(f.a) * 12, 6, ['#ffd27a', '#fff'], 90, 0.25, 2.5); break;
+      case 'd20': floatText(f.x, f.y, 'D20: ' + f.n + (f.mega ? '  MEGA' : ''), f.mega ? b.fac.accent : '#d8e0ea', true); break;
+      case 'mega': {
+        var ma2 = b.fac.accent;
+        rings.push({ x: f.x, y: f.y, r: f.r * 5, c: ma2, t: 0, life: 0.9, fill: ma2 });
+        rings.push({ x: f.x, y: f.y, r: f.r * 3, c: '#ffffff', t: 0, life: 0.6 });
+        rings.push({ x: f.x, y: f.y, r: f.r * 7, c: ma2, t: 0, life: 1.3, rev: 1 });
+        spark(f.x, f.y, 60, [ma2, '#ffffff', ma2], 380, 0.9, 4);
+        decal(f.x, f.y, f.r * 1.4, true); shake = Math.max(shake, 14); flash = Math.max(flash, 0.4);
+        floatText(f.x, f.y - f.r * 2 - 14, 'MEGA EVOLUTION', ma2, true);
+        R.sound && R.sound('horn');
+        break;
+      }
       case 'wave': {
         var wp = [[W / 2, 40], [W - 90, H / 2], [W / 2, H - 40], [90, H / 2]][f.side];
         floatText(wp[0], wp[1], 'WAVE ' + f.n, '#ff8a4a', true); R.sound && R.sound('horn'); break;
@@ -705,15 +717,23 @@ function drawEnemy(g, u, b) {
   }
   g.restore();
   if (u.shield > 0) { g.strokeStyle = 'rgba(120,225,255,' + (0.3 + 0.5 * u.shield / (u.shieldMax || u.shield)) + ')'; g.lineWidth = 1.6; ring(g, 0, 0, r + 4); }
-  if (u.evoN || (u.d && u.d.evoAura && !u.idle)) {
+  if (u.mega) {
+    var mga = g.globalAlpha, mac = b.fac.accent, mp = 0.5 + 0.5 * Math.sin(time * 4 + u.id);
+    g.shadowColor = mac; g.shadowBlur = 14 + 10 * mp; g.strokeStyle = mac; g.lineWidth = 3;
+    g.globalAlpha = mga * (0.55 + 0.35 * mp); ring(g, 0, 0, r + 6);
+    g.shadowBlur = 0; g.lineWidth = 2; g.globalAlpha = mga * 0.85; g.setLineDash([10, 7]);
+    g.beginPath(); g.arc(0, 0, r + 13, time * 1.4, time * 1.4 + 6.2832); g.stroke(); g.setLineDash([]);
+    for (i = 0; i < 6; i++) { var ca = -time * 0.9 + i * 1.0472; g.beginPath(); g.moveTo(Math.cos(ca) * (r + 16), Math.sin(ca) * (r + 16)); g.lineTo(Math.cos(ca + 0.12) * (r + 23), Math.sin(ca + 0.12) * (r + 23)); g.lineTo(Math.cos(ca + 0.24) * (r + 16), Math.sin(ca + 0.24) * (r + 16)); g.stroke(); }
+    g.globalAlpha = mga;
+  } else if (u.evoN || (u.d && u.d.evoAura && !u.idle)) {
     var ga = g.globalAlpha, acc = b.fac.accent;
     g.strokeStyle = acc; g.lineWidth = 1.5;
     for (i = 0; i < (u.evoN || 0); i++) { g.globalAlpha = ga * 0.85; g.beginPath(); g.arc(0, 0, r + 7 + i * 3.5, time * 2 + i * 2, time * 2 + i * 2 + 4.2); g.stroke(); }
     if (u.d && u.d.evoAura && !u.idle) { g.globalAlpha = ga * (0.18 + 0.1 * Math.sin(time * 3 + u.id)); g.setLineDash([4, 8]); ring(g, 0, 0, u.d.evoAura / vs); g.setLineDash([]); }
     g.globalAlpha = ga;
   }
-  if (u.keyT || u.boss) {
-    g.strokeStyle = '#ffd24a'; g.lineWidth = 2; var q = r + 9, c2 = 7;
+  if (u.keyT || u.boss || u.mega) {
+    g.strokeStyle = u.mega ? b.fac.accent : '#ffd24a'; g.lineWidth = 2; var q = r + (u.mega ? 27 : 9), c2 = u.mega ? 11 : 7;
     g.beginPath();
     g.moveTo(-q, -q + c2); g.lineTo(-q, -q); g.lineTo(-q + c2, -q); g.moveTo(q - c2, -q); g.lineTo(q, -q); g.lineTo(q, -q + c2);
     g.moveTo(q, q - c2); g.lineTo(q, q); g.lineTo(q - c2, q); g.moveTo(-q + c2, q); g.lineTo(-q, q); g.lineTo(-q, q - c2); g.stroke();
@@ -724,9 +744,16 @@ function drawEnemy(g, u, b) {
   g.restore();
 }
 
-function bars(g, u) {
-  var ur = u.r * (u.kind === 'struct' ? 1 : vs), w = Math.max(16, ur * 2.2), x = u.x - w / 2, y = u.y - ur - 9, f = Math.max(0, u.hp / u.max);
-  if (u.side === 1 && f >= 0.999 && !(u.shield > 0 && u.shield < u.shieldMax) && !u.boss && !u.keyT) return;
+function bars(g, u, b) {
+  var ur = u.r * (u.kind === 'struct' ? 1 : vs), w = Math.max(16, ur * 2.2), x = u.x - w / 2, y = u.y - ur - (u.mega ? 30 * vs : 9), f = Math.max(0, u.hp / u.max);
+  if (u.side === 1 && f >= 0.999 && !(u.shield > 0 && u.shield < u.shieldMax) && !u.boss && !u.keyT && !u.mega) return;
+  if (u.mega) {
+    g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(x - 1, y - 1, w + 2, 7);
+    g.fillStyle = b ? b.fac.accent : '#e0503a'; g.fillRect(x, y, w * f, 5);
+    tagText(g, u.name.toUpperCase(), u.x, y - 6 * ts, b ? b.fac.accent : '#ffd24a');
+    if (u.shield > 0) { g.fillStyle = '#7fe1ff'; g.fillRect(x, y - 3, w * Math.min(1, u.shield / (u.shieldMax || u.shield)), 2); }
+    return;
+  }
   g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(x - 1, y - 1, w + 2, 5);
   g.fillStyle = u.side === 0 ? (f > 0.5 ? '#6fd69a' : f > 0.25 ? '#e8c84a' : '#ff5a4a') : '#e0503a';
   g.fillRect(x, y, w * f, 3);
@@ -902,7 +929,7 @@ R.draw = function (b, ui, dt) {
     u = list[i];
     if (u.healTgt) { g.strokeStyle = u.side === 0 ? 'rgba(111,214,154,0.8)' : 'rgba(255,120,100,0.7)'; g.lineWidth = 2; g.beginPath(); g.moveTo(u.x, u.y); g.lineTo(u.healTgt.x, u.healTgt.y); g.stroke(); }
     if (u.ai === 'sniper' && u.sn && u.sn.alive && !u.idle && u.cd < 1.2) { g.strokeStyle = 'rgba(255,60,50,' + (0.7 - u.cd * 0.5) + ')'; g.lineWidth = 1; g.beginPath(); g.moveTo(u.x, u.y); g.lineTo(u.sn.x, u.sn.y); g.stroke(); }
-    bars(g, u);
+    bars(g, u, b);
   }
 
   /* shells in the air */

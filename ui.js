@@ -18,7 +18,7 @@ var store = (function () {
 
 function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function $(s) { return document.querySelector(s); }
-function toast(msg) { toastEl.textContent = msg; toastEl.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.className = ''; }, 2200); }
+function toast(msg, ms) { toastEl.textContent = msg; toastEl.className = 'on'; clearTimeout(toast.t); toast.t = setTimeout(function () { toastEl.className = ''; }, ms || 2200); }
 function saveSet() { try { store.setItem(SET_KEY, JSON.stringify(S.set)); } catch (e) {} }
 function saveGame() { if (S.G && !S.G.skirmish) { S.G.at = Date.now(); Game.save(S.G, store, S.slot); } }
 function rank(t) { return Game.rankOf(t) + ' ' + t.name; }      /* NCO rank by level, or the officer rank for a commissioned officer */
@@ -436,10 +436,10 @@ function mStep(I, t) {
 }
 /* how hot the fight is: awake hostiles, up to ten; nothing outside a running drop */
 function mHeat() {
-  var b = S.b, n = 0, i, u;
+  var b = S.b, n = 0, mg = 0, i, u;
   if (S.screen !== 'battle' || !b || S.ended || b.phase !== 'fight') return 0;
-  for (i = 0; i < b.units.length; i++) { u = b.units[i]; if (u.alive && u.side === 1 && !u.idle) n++; }
-  return Math.min(1, n / 10);
+  for (i = 0; i < b.units.length; i++) { u = b.units[i]; if (u.alive && u.side === 1 && !u.idle) { n++; if (u.mega) mg = 1; } }
+  return Math.min(1, n / 10 + mg * 0.5);      /* a Mega awake runs it hot */
 }
 /* schedules a little ahead of the clock, five times a second */
 function mRun() {
@@ -455,16 +455,77 @@ function mFade(I) {
   setTimeout(function () { try { I.g.disconnect(); I.echo.disconnect(); } catch (e) {} }, 16000);
 }
 /* the theme this screen wants: a world's on its briefings, drops and debriefs (a skirmish takes the world of its ground), the sector's elsewhere */
-function musicWant() {
-  if (!S.set.music) return null;
-  var z = S.zone, w = null, i, key;
-  if (z && (S.screen === 'brief' || S.screen === 'battle' || S.screen === 'debrief')) {
+function musicWant() { return S.set.music ? themeHere() : null; }
+/* a song picked from the list plays on every screen, over the ground's own texture; follow leaves the pick out */
+function themeHere(follow) {
+  var z = S.zone, w = null, i, key, onZone = !!z && (S.screen === 'brief' || S.screen === 'battle' || S.screen === 'debrief');
+  if (!follow && S.set.song && THEMES[S.set.song]) return { key: S.set.song, env: onZone ? z.env || null : null };
+  if (onZone) {
     if (z.wi != null) w = D.WORLDS[z.wi];
     for (i = 0; !w && i < D.WORLDS.length; i++) if (D.WORLDS[i].zones.some(function (q) { return q.id === z.id; })) w = D.WORLDS[i];
     key = w ? w.id : ENVWORLD[z.env];
     if (THEMES[key]) return { key: key, env: z.env || null };
   }
   return { key: 'sector', env: null };
+}
+
+/* ------------------------------------------------------------------ songs: the list of themes, to pick one or step through them */
+var SONG_ABOUT = {
+  sector: 'Warm strings and a slow horn over the hum of the ship',
+  verdance: 'Soft marimba under the canopy',
+  dustreach: 'A reed drone and a twanging line across the dunes',
+  korrin: 'An organ hymn struck on an anvil, over a forge pulse',
+  glasmere: 'Bells over glass, high and bright',
+  myrrhwood: 'A wavering pad and falling drops',
+  ironfall: 'Low brass for a graveyard of ships',
+  stormhold: 'A fast arpeggio and a hard pulse under the towers',
+  nullreach: 'A sinking swell in a whole tone haze'
+};
+function songOrder() { return ['sector'].concat(D.WORLDS.map(function (w) { return w.id; })).filter(function (k, i, a) { return THEMES[k] && a.indexOf(k) === i; }); }
+function songPlace(k) { var w = D.WORLDS.filter(function (q) { return q.id === k; })[0]; return w ? w.name : 'The sector and the ship'; }
+/* what plays now, or what would play here with Music on */
+function songNow() { return S.set.music && MUS.I ? MUS.I.key : themeHere().key; }
+function songsModal() { return songPanel(false); }
+function songPanel(pop) {
+  var order = songOrder(), now = songNow(), pick = S.set.song && THEMES[S.set.song] ? S.set.song : null, here = themeHere(true).key;
+  return '<div class="songs"><h2>Songs</h2>' +
+    '<p class="songnow">' + (S.set.music ? 'Now playing <b>' + esc(THEMES[now].name) + '</b>, ' + esc(songPlace(now)) + '. ' : 'Music is off. Pick a song to switch it on. ') +
+    (pick ? 'Picked: it plays on every screen until you choose Follow the world.' : 'Following the world: each world plays its own theme.') + '</p>' +
+    '<div class="songbar"><button data-act="songprev" class="sm" title="Previous song ([)">&lsaquo; Previous</button><button data-act="songnext" class="sm" title="Next song (])">Next &rsaquo;</button>' +
+    '<button data-act="songfollow" class="sm' + (pick ? ' ghost' : ' on') + '" title="Each world plays its own theme">Follow the world</button>' +
+    '<button data-act="songmute" class="sm ghost">Music: ' + (S.set.music ? 'on' : 'off') + '</button>' + (pop ? '<button data-act="songlist" class="sm ghost">Close</button>' : '') + '</div>' +
+    '<div class="songlist">' + order.map(function (k, i) {
+      var tags = [];
+      if (S.set.music && k === now) tags.push('Playing');
+      if (k === pick) tags.push('Picked');
+      else if (!pick && k === here) tags.push('This screen');
+      return '<button data-act="song" data-k="' + k + '" class="songrow' + (k === now ? ' on' : '') + '"><span class="snum">' + (i + 1) + '</span>' +
+        '<span class="sbody"><b>' + esc(THEMES[k].name) + '</b><small>' + esc(songPlace(k)) + ': ' + esc(SONG_ABOUT[k] || '') + '</small></span><span class="stag">' + tags.join(', ') + '</span></button>';
+    }).join('') + '</div>' +
+    '<p class="dim">[ and ] step through the songs on any screen. Every song is built on the spot as you listen, so none of them ends.</p></div>';
+}
+/* redraws whatever shows the songs, keeping the list where it was scrolled */
+function songRefresh() {
+  var l = document.querySelector('.songlist'), st = l ? l.scrollTop : 0, p = $('#songpop');
+  if (S.screen === 'battle') { if (p && !p.hidden) p.innerHTML = songPanel(true); songUi(); }
+  else draw();
+  l = document.querySelector('.songlist'); if (l) l.scrollTop = st;
+}
+function songScroll() { var on = document.querySelector('.songlist .songrow.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' }); }
+/* picking a song is asking to hear it, so it switches Music on */
+function songPick(k) {
+  if (!THEMES[k]) return;
+  var was = S.set.music;
+  S.set.song = k; S.set.music = true; MUS.gest = true; saveSet(); musicSync(); songRefresh(); songScroll();
+  toast((was ? '' : 'Music on. ') + 'Now playing ' + THEMES[k].name + ', on every screen until Follow the world.', 3200);
+}
+function songStep(dir) { var o = songOrder(), i = o.indexOf(songNow()); songPick(o[((i < 0 ? 0 : i) + dir + o.length) % o.length]); }
+/* the drop's top bar shows the song playing */
+function songUi() {
+  var el = $('#bsong'), s;
+  if (!el) return;
+  s = S.set.music ? THEMES[songNow()].name : 'Music off';
+  if (el.getAttribute('data-s') !== s) { el.setAttribute('data-s', s); el.innerHTML = '&#9835; <span class="sname">' + esc(s) + '</span>'; }
 }
 /* called on every screen draw: starts, keeps or crossfades the theme */
 function musicSync() {
@@ -541,6 +602,7 @@ VIEW.title = function () {
     '<button data-act="how">How to play</button>' +
     '<button data-act="sound">Sound: ' + (S.set.sound ? 'on' : 'off') + '</button>' +
     '<button data-act="music">Music: ' + (S.set.music ? 'on' : 'off') + '<small>A theme for the sector and one for every world</small></button>' +
+    '<button data-act="songs">Songs<small>Pick one to play everywhere, or let each world play its own</small></button>' +
     '<button data-act="autodrop">Auto drop: ' + (S.set.autodrop ? 'on' : 'off') + '<small>Pods land on the suggested zones without asking</small></button>' +
     '<button data-act="autopush">Auto push: ' + (S.set.autopush ? 'on' : 'off') + '<small>Cleared zones push into new ground without asking</small></button>' +
     '</div><input type="file" id="impfile" accept=".json,application/json" hidden></div>';
@@ -551,7 +613,7 @@ function header() {
   function tab(k, n) { return '<button data-act="tab" data-k="' + k + '" class="tab' + (S.tab === k ? ' on' : '') + '">' + n + (k === 'barracks' && G.roster.some(function (t) { return Game.waiting(t).any; }) ? ' <i class="badge" title="Attribute points or feats to choose">' + G.roster.filter(function (t) { return Game.waiting(t).any; }).length + '</i>' : '') + (k === 'sector' && G.event && S.tab !== 'sector' ? ' <i class="badge" title="Something is happening on the ship">!</i>' : '') + '</button>'; }
   return '<header class="bar"><div class="brand">STEEL<b>FALL</b></div>' +
     '<div class="stats">' + (Game.tourOf(G) > 1 ? '<span title="Every zone is ' + Game.tourAdd(Game.tourOf(G)) + ' tiers harder than on the first tour, and half that past tier ' + T.tourSoft + '">Tour <b>' + Game.tourOf(G) + '</b></span>' : '') + '<span>Day <b>' + G.day + '</b></span><span class="rq"><b>' + G.rq + '</b> RQ</span><span title="Every lost drop and every day spent waiting adds threat, up to ' + T.threatMax + '. More threat means more hostiles in every zone. After ' + T.easeAt + ' lost drops in a row the enemy eases off and it falls again.">Threat <b>' + G.threat + '</b></span></div>' +
-    '<nav>' + tab('sector', 'Sector') + tab('barracks', 'Barracks') + tab('armory', 'Armory') + tab('records', 'Records') + '<button data-act="title" class="ghost">Menu</button></nav></header>';
+    '<nav>' + tab('sector', 'Sector') + tab('barracks', 'Barracks') + tab('armory', 'Armory') + tab('records', 'Records') + '<button data-act="songs" class="ghost" title="Pick a song, or step through them with [ and ]">Songs</button><button data-act="title" class="ghost">Menu</button></nav></header>';
 }
 
 function wxLine(k) { var w = D.WEATHER[k]; return '<div class="zwx wx-' + k + '"><i class="dot"></i><b>' + w.name + '</b><small>' + w.text + '</small></div>'; }
@@ -1079,7 +1141,7 @@ VIEW.skirmish = function () {
   function row(label, key, list, nameOf) {
     return '<div class="skrow"><span>' + label + '</span><div>' + list.map(function (v) { return '<button data-act="sk" data-k="' + key + '" data-v="' + v + '" class="pick' + (String(k[key]) === String(v) ? ' on' : '') + '">' + nameOf(v) + '</button>'; }).join('') + '</div></div>';
   }
-  return '<header class="bar"><div class="brand">STEEL<b>FALL</b></div><div class="stats"><span>Skirmish</span></div><nav><button data-act="title" class="ghost">Menu</button></nav></header>' +
+  return '<header class="bar"><div class="brand">STEEL<b>FALL</b></div><div class="stats"><span>Skirmish</span></div><nav><button data-act="songs" class="ghost" title="Pick a song, or step through them with [ and ]">Songs</button><button data-act="title" class="ghost">Menu</button></nav></header>' +
     '<main class="page"><h2>Skirmish <small>a level 3 company, four of them commissioned and augmented, every call-in, nothing saved</small></h2>' +
     row('Hostiles', 'faction', D.FACTION_ORDER, function (v) { return D.FACTIONS[v].short; }) +
     row('Ground', 'env', D.ENV_ORDER, function (v) { return D.ENVS[v].name; }) +
@@ -1104,7 +1166,7 @@ VIEW.brief = function () {
   var cap = seatsNow(), rcap = Game.resCap(G), scap = Game.slotCap(G), npods = Game.pods(G);
   var podT = podList(), seats = Game.seats(podT), packs = packNow() || [podT], used = packs.filter(function (p) { return p.length; }).length;
   var foes = Object.keys(fac.units).filter(function (k) { var u = fac.units[k]; return u.w && u.min <= Game.tier(G, z); }).map(function (k) { return fac.units[k].name; });
-  var h = '<header class="bar"><div class="brand">STEEL<b>FALL</b></div><div class="stats"><span>Drop briefing</span></div><nav><button data-act="back" class="ghost">Back</button></nav></header><main class="page brief">';
+  var h = '<header class="bar"><div class="brand">STEEL<b>FALL</b></div><div class="stats"><span>Drop briefing</span></div><nav><button data-act="songs" class="ghost" title="Pick a song, or step through them with [ and ]">Songs</button><button data-act="back" class="ghost">Back</button></nav></header><main class="page brief">';
   h += '<section class="intel"><div class="zt"><span>' + D.TYPES[z.type].name + '</span><span class="tier">Tier ' + Game.tier(G, z) + '</span></div><h2>' + esc(z.name) + '</h2>' +
     (z.brief ? '<p class="zbrief">' + esc(z.brief) + '</p>' : '') +
     '<p class="obj">' + D.TYPES[z.type].text + '</p>' +
@@ -1145,11 +1207,12 @@ VIEW.battle = function () {
   return '<div class="battle">' +
     '<div class="btop"><div class="obj"><b id="zname"></b><span id="objtxt"></span></div><div class="bossbar" id="bossbar" hidden><i></i><span></span></div>' +
     '<div class="wxchip" id="wxchip"></div>' +
-    '<div class="ctl"><button data-act="pause" id="bpause" title="Space">Pause</button><button data-act="speed" id="bspeed" title="F">1x</button>' +
+    '<div class="ctl"><span class="songctl"><button data-act="songprev" class="sm ghost" title="Previous song ([)">&lsaquo;</button><button data-act="songlist" id="bsong" class="sm ghost" title="Songs: pick one, or step through them with [ and ]">&#9835;</button><button data-act="songnext" class="sm ghost" title="Next song (])">&rsaquo;</button></span>' +
+    '<button data-act="pause" id="bpause" title="Space">Pause</button><button data-act="speed" id="bspeed" title="F">1x</button>' +
     '<button data-act="stance" id="bstance" title="H: tell the squad to push on or to stand where it is">Advance</button>' +
     '<button data-act="auto" id="bauto" title="A: let the ship call strikes for you">Fire control: yours</button>' +
     '<button data-act="extract" id="bextract" class="danger" title="Abort the drop. Survivors are lifted out after 8 seconds.">Extract</button></div></div>' +
-    '<div class="bmid"><div class="squad" id="squad"></div><div class="stage"><canvas id="field"></canvas><div class="banner" id="banner"></div>' +
+    '<div class="bmid"><div class="squad" id="squad"></div><div class="stage"><canvas id="field"></canvas><div class="banner" id="banner"></div><div class="songpop" id="songpop" hidden></div>' +
     '<div class="orders" id="orders" hidden><div class="olabel" id="olabel"></div><div class="obtns">' +
     D.ORDER_LIST.map(function (k) { var o = D.ORDERS[k]; return '<button data-act="ord" data-id="' + k + '" id="ord-' + k + '" style="--oc:' + o.color + '" title="' + esc(o.text) + '"><b>' + o.name + '</b><small>' + o.key + '</small></button>'; }).join('') +
     '<button data-act="usemedsel" id="bmed" class="ghost med" title="Use a medipack from the selected trooper" hidden>Medipack<small>M</small></button><button data-act="ordall" class="ghost" title="Select the whole squad">All<small>C</small></button><button data-act="ordclear" class="ghost" title="Stop giving orders">Done<small>Esc</small></button></div></div>' +
@@ -1178,7 +1241,7 @@ VIEW.debrief = function () {
   h += '<div class="dfoot">';
   if (!G.skirmish) {
     if (r.endless) h += '<p><b>+' + r.rq + ' RQ</b> banked from ' + count(r.waves, 'wave') + ' beaten' + (won ? '' : ', all of it kept though the squad was overrun') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '. Threat and the zones are as they were.</p>';
-    else if (won) h += '<p><b>+' + r.rq + ' RQ</b>' + (r.replay ? ', half pay for a zone cleared before,' : '') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '.' + (r.clearRq ? ' <b>+' + r.clearRq + ' RQ</b> for clearing the field after the target fell.' : '') + (r.groundRq ? ' <b>+' + r.groundRq + ' RQ</b> for new ground taken' + (r.groundClear > 1 ? ', ' + r.groundClear + ' stretches of it' : '') + '.' : '') + (r.grown > (r.groundClear || 0) ? ' The last stretch of new ground still had hostiles on it, so it paid nothing more.' : '') + (r.replay ? ' Full experience. Threat, the losing streak and the zones are as they were.' : '') + '</p>';
+    else if (won) h += '<p><b>+' + r.rq + ' RQ</b>' + (r.replay ? ', half pay for a zone cleared before,' : '') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '.' + (r.clearRq ? ' <b>+' + r.clearRq + ' RQ</b> for clearing the field after the target fell.' : '') + (r.groundRq ? ' <b>+' + r.groundRq + ' RQ</b> for new ground taken' + (r.groundClear > 1 ? ', ' + r.groundClear + ' stretches of it' : '') + '.' : '') + (r.grown > (r.groundClear || 0) ? ' The last stretch of new ground still had hostiles on it, so it paid nothing more.' : '') + (r.megaRq ? ' <b>+' + r.megaRq + ' RQ</b> for bringing down ' + (r.megaKills === 1 ? esc((r.megaDown || [])[0] || 'a Mega') : r.megaKills + ' Megas') + '.' : '') + ((r.megas || 0) > (r.megaKills || 0) ? ' ' + (r.megas - (r.megaKills || 0) === 1 ? 'A Mega' : (r.megas - (r.megaKills || 0)) + ' Megas') + ' still stood at the end and paid nothing.' : '') + (r.replay ? ' Full experience. Threat, the losing streak and the zones are as they were.' : '') + '</p>';
     else if (r.replay) h += '<p>' + esc(r.zone) + ' was cleared before, so this costs nothing but what it cost the troopers. Threat, the losing streak and the zones are as they were.</p>';
     else if (r.streak >= T.easeAt && r.threat <= 0) h += '<p><b>' + count(r.streak, 'drop') + ' lost in a row.</b> They think you are finished and ease off. Threat ' + (r.threat < 0 ? 'falls to ' : 'stays at ') + r.threatNow + '. Waiting for the wounded adds no threat until your next win.</p>';
     else h += '<p>The zone is still theirs, and they know you are coming. Threat ' + (r.threat > 0 ? 'rises to ' + r.threatNow : 'stays at ' + r.threatNow + ', as high as it goes') + '.</p>';
@@ -1245,8 +1308,13 @@ var HOW = '<h2>How to play</h2>' +
   '<p><b>22. New ground.</b> Clear a zone, bring down its boss with the field empty, or destroy every marked structure, and the drop pauses: Take the win now, or Push into new ground. Pushing grows the map ' + D.GROW.map(function (g) { return 'to the ' + g.side; }).join(', then ') + ', with fresh camps, cover and hazards; the view pulls back to take it in, and on a small screen it pans over to show it first. ' +
   'The win is already yours, so Extract, a wipe or the clock only end the drop early. Each stretch cleared pays ' + Math.round(T.growPay * 100) + '% more requisition and ' + T.growXp + ' more experience a trooper, with ' + T.growTime + ' more seconds on the clock; Fleet adds ' + T.growCp + ' command points and a supply drop for each push. Holds and endless waves keep their field. ' +
   'Auto push, switched on the title screen, in the briefing or with Always push on the card, takes the push every time without asking; when a boss falls with hostiles left it clears the field first. Extract still ends the drop whenever you want.</p>' +
+  '<p><b>23. Mega evolution.</b> Every push into new ground rolls a d20, and the die lands on screen. On ' + T.megaRoll + ' or more, an elite in the farthest new camp is set to mega evolve the moment its camp wakes; a natural 20 sets one in each of the two farthest camps. By faction it is the ' + Object.keys(D.MEGA).map(function (f) { return D.FACTIONS[f].units[D.MEGA[f].key].name; }).join(', the ') + '. ' +
+  'A Mega is a giant: far more health, more with every tier, ' + Math.round((T.megaDmg - 1) * 100) + '% more damage at the base, a splash on every hit, its faction\'s trait ' + T.megaTrait + ' times over, and no long stuns. Its camp holds a smaller escort. ' +
+  'Bring it down for ' + Math.round(T.megaPay * 100) + '% more requisition, ' + T.megaXp + ' more experience a trooper and a power core; it counts as a boss kill. A Mega still standing at the end pays nothing. Auto push rolls the same die.</p>' +
+  '<p><b>Music and songs.</b> Music is off until you switch it on. With it on, the sector has its theme and every world its own, and a fight that heats up brings in a pulse. ' +
+  'Songs, on the title screen, in the top bar of every screen and in the drop\'s top bar, lists every theme: press one to play it on every screen (that switches Music on), step through them with Previous and Next or the [ and ] keys, or choose Follow the world to let each world play its own again.</p>' +
   '<p><b>Saves.</b> The title screen has four save slots. A slot can be named, copied into an empty slot, written to a file, and read back in from that file. A file that is not a Steelfall campaign changes nothing.</p>' +
-  '<p class="dim">Keys: 1 to 9 and 0 pick a call-in (Shift and the number makes it a priority), M uses a medipack, R or the wheel turns an air strike or the formation, Esc steps back, Space pauses, F changes speed, A hands fire control to the ship. Q Push, W Hold, E Screen, G Escort, Tab next trooper, C the whole squad, H everyone holds or pushes, Enter drops the pod.</p>';
+  '<p class="dim">Keys: 1 to 9 and 0 pick a call-in (Shift and the number makes it a priority), M uses a medipack, R or the wheel turns an air strike or the formation, Esc steps back, Space pauses, F changes speed, A hands fire control to the ship. Q Push, W Hold, E Screen, G Escort, Tab next trooper, C the whole squad, H everyone holds or pushes, Enter drops the pod. [ and ] step through the songs.</p>';
 
 /* ------------------------------------------------------------------ rendering a screen */
 function show(name) { S.screen = name; draw(); root.scrollTo(0, 0); }
@@ -1332,6 +1400,13 @@ var ACT = {
   readfile: function () { var el = $('#impfile'); if (el) { el.value = ''; el.click(); } },
   skirmish: function () { S.G = Game.skirmish((Date.now() & 0xffff) + 1); show('skirmish'); },
   how: function () { S.modal = HOW; draw(); },
+  songs: function () { S.modal = songsModal; draw(); songScroll(); },
+  song: function (d) { songPick(d.k); },
+  songprev: function () { songStep(-1); },
+  songnext: function () { songStep(1); },
+  songfollow: function () { S.set.song = null; MUS.gest = true; saveSet(); musicSync(); songRefresh(); songScroll(); toast('Follow the world: each world plays its own theme' + (S.set.music ? '.' : ' once Music is on.')); },
+  songmute: function () { S.set.music = !S.set.music; MUS.gest = true; saveSet(); musicSync(); songRefresh(); toast(S.set.music ? 'Music on.' : 'Music off.'); },
+  songlist: function () { var p = $('#songpop'); if (!p || S.screen !== 'battle') return ACT.songs(); p.hidden = !p.hidden; if (!p.hidden) { p.innerHTML = songPanel(true); songScroll(); } },
   closemodal: function (d, el, ev) { if (ev && ev.target !== el && el.classList.contains('modal')) return; S.modal = null; draw(); },
   sound: function () { S.set.sound = !S.set.sound; saveSet(); draw(); if (S.set.sound) sound('alert'); },
   music: function () { S.set.music = !S.set.music; MUS.gest = true; saveSet(); draw(); toast(S.set.music ? 'Music on: the sector has its theme, and every world has its own.' : 'Music off.'); },
@@ -1917,6 +1992,7 @@ function hud(force) {
   var i, u, h = '';
   $('#objtxt').textContent = objective(b);
   if (S.wxK !== b.weather) wxChip(b);
+  songUi();
   /* boss bar */
   var boss = null;
   for (i = 0; i < b.units.length; i++) if (b.units[i].alive && b.units[i].boss) boss = b.units[i];
@@ -2058,6 +2134,47 @@ function growCard(b) {
     (more ? ' Clear it and the field can open once more.' : ' This is the last stretch of ground.') + '</p>';
 }
 
+/* the d20 a push rolls: the die spins on screen, lands on the roll and says what it set */
+var D20 = { el: null, iv: 0, t1: 0 };
+function d20Svg() {
+  return '<svg viewBox="0 0 100 100" width="88" height="88" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="#141a22" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>' +
+    '<polygon points="50,22 78,68 22,68" fill="#1d2631" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>' +
+    '<path d="M50,22 L50,4 M50,22 L10,27 M50,22 L90,27 M22,68 L10,27 M22,68 L10,73 M22,68 L50,96 M78,68 L50,96 M78,68 L90,73 M78,68 L90,27" stroke="currentColor" stroke-width="1.5" fill="none" opacity="0.6"/>' +
+    '<text x="50" y="60" text-anchor="middle" font-size="21" font-weight="800" fill="currentColor" font-family="system-ui, sans-serif">20</text></svg>';
+}
+function d20Show(b, n, megas) {
+  var el = D20.el, MG = D.MEGA[b.faction], nm = MG ? D.FACTIONS[b.faction].units[MG.key].name : 'elite', k = 0, num, txt, line;
+  var still = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!el) { el = D20.el = document.createElement('div'); el.id = 'd20'; el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+  clearInterval(D20.iv); clearTimeout(D20.t1);
+  el.style.setProperty('--mc', b.fac.accent);
+  el.innerHTML = '<div class="d20die">' + d20Svg() + '</div><div class="d20txt">Rolling the d20 for the new ground</div>';
+  num = el.querySelector('text'); line = el.querySelector('.d20txt');
+  txt = megas > 1 ? 'Natural 20: two Megas. A ' + nm + ' in each of the two far camps will mega evolve when its camp wakes.' :
+    megas ? 'Mega evolution: a ' + nm + ' in the far camp will mega evolve when its camp wakes.' :
+    'Quiet ground. ' + T.megaRoll + ' or more sets a Mega, a natural 20 sets two.';
+  function land() {
+    num.textContent = n; el.className = 'on land' + (megas ? ' mega' : '');
+    line.innerHTML = 'D20: <b>' + n + '</b>. ' + esc(txt);
+    D20.t1 = setTimeout(function () { el.classList.remove('on'); }, megas ? 4200 : 2600);
+  }
+  if (still) { land(); return; }
+  el.className = 'on spin'; num.textContent = 1 + Math.floor(Math.random() * 20);
+  D20.iv = setInterval(function () { if (++k >= 12) { clearInterval(D20.iv); land(); } else num.textContent = 1 + Math.floor(Math.random() * 20); }, 75);
+}
+/* what the sim set since the last frame: a roll to show, a Mega risen to announce */
+function megaWatch(b) {
+  if (b.rolls && b.rolls.length > (b._rs || 0)) {
+    b._rs = b.rolls.length;
+    d20Show(b, b.rolls[b._rs - 1], b.camps.filter(function (c) { return c.mega && c.ground === b.grown; }).length);
+  }
+  if ((b.megaUp || 0) > (b._mu || 0)) {
+    b._mu = b.megaUp;
+    var MG = D.MEGA[b.faction];
+    toast((MG ? MG.text + ' ' : 'A Mega rises. ') + 'Bring it down for ' + Math.round(T.megaPay * 100) + '% more pay and a power core.', 4200);
+  }
+}
+
 function tick(dt) {
   var b = S.b;
   if (!b) return;
@@ -2072,6 +2189,7 @@ function tick(dt) {
     if (n >= 14) S.acc = 0;
   }
   if (b.ask && S.set.autopush && b.phase === 'fight' && !S.paused) autoPush(b);
+  megaWatch(b);
   if (!S.ended && b.phase !== 'deploy' && b.phase !== 'fight') { S.ended = true; S.endT = 1.4; S.ui.sid = null; S.ui.sel = []; S.ui.arm = null; }
   if (S.ended && S.endT > 0) S.endT -= dt;
   S.hudT -= dt;
@@ -2226,7 +2344,7 @@ function frame(ts) {
 function boot() {
   app = $('#app'); toastEl = $('#toast'); bg = $('#bg'); bgx = bg.getContext('2d');
   if (root.claude && typeof root.claude.use === 'function') root.claude.use('downloads').then(function (dl) { S.dl = dl || null; if (!dl && S.screen === 'title') draw(); }, function () { S.dl = null; if (S.screen === 'title') draw(); });
-  try { var st = JSON.parse(store.getItem(SET_KEY) || 'null'); if (st) { S.set.sound = !!st.sound; S.set.music = !!st.music; S.set.speed = st.speed || 1; S.set.auto = !!st.auto; S.set.autodrop = !!st.autodrop; S.set.autopush = !!st.autopush; } } catch (e) {}
+  try { var st = JSON.parse(store.getItem(SET_KEY) || 'null'); if (st) { S.set.sound = !!st.sound; S.set.music = !!st.music; S.set.speed = st.speed || 1; S.set.auto = !!st.auto; S.set.autodrop = !!st.autodrop; S.set.autopush = !!st.autopush; S.set.song = st.song && THEMES[st.song] ? st.song : null; } } catch (e) {}
   /* music may start only after the first tap or key; it goes quiet while the tab is hidden */
   ['pointerdown', 'keydown', 'touchend'].forEach(function (ev) { root.addEventListener(ev, function () { MUS.gest = true; if (S.set.music && (!MUS.I || AC.state !== 'running')) musicSync(); }, true); });
   document.addEventListener('visibilitychange', function () {
@@ -2261,6 +2379,7 @@ function boot() {
   });
   root.addEventListener('keydown', function (e) {
     if (e.target && e.target.id === 'slotname') { if (e.key === 'Enter') { e.preventDefault(); ACT.slotnameok({ n: S.naming }); } else if (e.key === 'Escape') ACT.slotnameno(); return; }
+    if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) { e.preventDefault(); songStep(e.key === '[' ? -1 : 1); return; }
     if (S.screen !== 'battle' || !S.b) { if (e.key === 'Escape' && S.modal) { S.modal = null; draw(); } return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var b = S.b, k = e.key.toLowerCase();
@@ -2307,7 +2426,8 @@ SF.dbg = {
     tick(0); R.draw(b, S.ui, 0.016); hud(true);
     return { phase: b.phase, t: Math.round(b.t), enemies: b.enemies, alive: b.alive0, cp: Math.round(b.cp * 10) / 10 };
   },
-  frame: function (dt) { if (S.b) { R.draw(S.b, S.ui, dt || 0.016); hud(true); } }
+  frame: function (dt) { if (S.b) { R.draw(S.b, S.ui, dt || 0.016); hud(true); } },
+  d20: function (n) { if (S.b) S.b.rollQ = [].concat(n); return S.b ? S.b.rollQ : null; }
 };
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

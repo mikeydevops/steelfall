@@ -178,7 +178,7 @@ Sim.create = function (spec) {
     fe: spec.fevo || {}, wx0: spec.weather, wxMachine: null, spare: false, landT: 0,      /* fitting evolutions, the zone's own weather, a Weather Machine standing */
     haz: [], debT: 6,      /* spore puffs, lightning towers and gravity wells; the clock to the next falling wreckage */
     evoMul: spec.evo || 1, adapt: spec.adapt || null,      /* how fast hostiles evolve here; the damage type this faction has adapted to */
-    W: W, H: H, grown: 0, groundClear: 0, secured: false, timeout: T.timeout, askGrow: spec.grow !== false      /* the field as it stands (it grows when new ground opens), strips opened and cleared, the win banked, the clock */
+    W: W, H: H, grown: 0, groundClear: 0, secured: false, timeout: T.timeout, askGrow: spec.grow !== false, rolls: [], rollQ: (spec.d20 || []).slice(), megaUp: 0, megaKills: 0, megaDown: []      /* the field as it stands (it grows when new ground opens), strips opened and cleared, the win banked, the clock */
   };
   if (fev(b, 'uplink', 1)) b.cpMax += D.FIT_NUM.cpCap;      /* Quantum relay */
   /* hostile numbers: the zone's own budget, then difficulty and any Fleet bombardment */
@@ -309,11 +309,19 @@ function grow(b) {
   }
   /* the nearest camp wakes first; the farthest holds a structure, as a cleared zone's camps do */
   pts.sort(function (q, r) { return hyp(q.x - b.cx, q.y - b.cy) - hyp(r.x - b.cx, r.y - b.cy); });
+  /* the d20: T.megaRoll or more sets an elite in the farthest camp to mega evolve when that camp wakes, and a natural 20 one in the camp
+     before it too. A Mega's camp holds T.megaCamp of its usual escort. The die always comes off the seeded roll, so a roll forced
+     through spec.d20 (for the checks) leaves everything after it the same */
+  var r20 = 1 + Math.floor(rng() * 20), roll = b.rollQ.length ? b.rollQ.shift() : r20, MG = D.MEGA[b.faction], ma;
+  var megas = !MG ? 0 : Math.min(pts.length, roll >= T.megaTwin ? 2 : roll >= T.megaRoll ? 1 : 0);
+  b.rolls.push(roll);
+  fx(b, { k: 'd20', x: b.cx, y: b.cy - 86, n: roll, mega: megas });
   var budget = b.budget1 * T.growBudget * (1 + T.growStep * (b.grown - 1));
   for (k = 0; k < pts.length; k++) {
-    var ci = b.camps.length, share = budget / pts.length * (0.8 + 0.4 * rng());
-    b.camps.push({ x: pts[k].x, y: pts[k].y, awake: false, wakeAt: b.t + T.growWake + k * T.growWakeEvery, ground: b.grown });
+    var ci = b.camps.length, share = budget / pts.length * (0.8 + 0.4 * rng()), mega = k >= pts.length - megas;
+    b.camps.push({ x: pts[k].x, y: pts[k].y, awake: false, wakeAt: b.t + T.growWake + k * T.growWakeEvery, ground: b.grown, mega: mega });
     if (k === pts.length - 1) makeEnemy(b, b.fac.struct, pts[k].x, pts[k].y, ci);
+    if (mega) { ma = rng() * 6.283; makeEnemy(b, MG.key, clamp(pts[k].x + Math.cos(ma) * 36, 30, b.W - 30), clamp(pts[k].y + Math.sin(ma) * 36, 30, b.H - 30), ci).megaSet = true; share *= T.megaCamp; }
     fillCamp(b, ci, share);
     fx(b, { k: 'ring', x: pts[k].x, y: pts[k].y, r: 90, c: '#ffb347' });
   }
@@ -734,7 +742,7 @@ function wake(b, ci) {
   var c = b.camps[ci];
   if (!c || c.awake) return;
   c.awake = true;
-  for (var i = 0; i < b.units.length; i++) if (b.units[i].camp === ci) b.units[i].idle = false;
+  for (var i = 0; i < b.units.length; i++) if (b.units[i].camp === ci) { b.units[i].idle = false; if (b.units[i].megaSet) megaEvolve(b, b.units[i]); }
   fx(b, { k: 'alert', x: c.x, y: c.y });
 }
 
@@ -797,12 +805,13 @@ function kill(b, u, src) {
   if (u.side === 1) {
     b.kills++;
     if (u.boss) b.bossName = u.name;
+    if (u.mega) { b.megaKills++; b.megaDown.push(u.name); fx(b, { k: 'text', x: u.x, y: u.y - u.r - 14, s: u.name.toUpperCase() + ' DOWN', c: b.fac.accent }); }
     b.cp = Math.min(b.cpMax, b.cp + T.cpKill * (u.cost || 1) * (fev(b, 'uplink', 2) ? D.FIT_NUM.cpKill : 1));      /* Fleet net */
     var who = src && src.owner ? src.owner : src, kk = b.faction + ':' + u.key;
     b.kb[kk] = (b.kb[kk] || 0) + 1;
     if (who && who.kind === 'trooper') {
       who.kills++; who.kb[kk] = (who.kb[kk] || 0) + 1;
-      if (u.boss) who.bossKills++;
+      if (u.boss || u.mega) who.bossKills++;
       if (who.alive && who.bd.adren) who.hp = Math.min(who.max, who.hp + who.max * who.bd.adren);
     } else {
       /* not a trooper's kill: a sentry pod's, or the call-in that is hitting right now */
@@ -811,8 +820,8 @@ function kill(b, u, src) {
     }
     if (b.type === 'endless' && who && who.kind === 'trooper') fieldXp(b, who, (u.cost || 1) * T.fieldKill);      /* field experience for the killer */
     /* now and then a supply drop, on every kind of mission; a boss always leaves a power core */
-    if (b.rng() < (u.boss ? 1 : (u.cost || 1) >= 4 ? T.lootElite : T.lootChance)) dropItem(b, u.x, u.y, u.boss ? 'core' : null);
-    fx(b, { k: 'die', x: u.x, y: u.y, r: u.r, f: b.faction, s: u.kind === 'struct' || u.boss });
+    if (b.rng() < (u.boss || u.mega ? 1 : (u.cost || 1) >= 4 ? T.lootElite : T.lootChance)) dropItem(b, u.x, u.y, u.boss || u.mega ? 'core' : null);
+    fx(b, { k: 'die', x: u.x, y: u.y, r: u.r, f: b.faction, s: u.kind === 'struct' || u.boss || u.mega });
     if (u.boom) {
       var bm = u.boom;
       fx(b, { k: 'boom', x: u.x, y: u.y, r: bm.rad, c: bm.dtype });
@@ -1169,6 +1178,7 @@ Sim.step = function (b, dt) {
     if (u.shieldMax > 0 && u.shield < u.shieldMax && b.t - u.hitT > (u.shWait || 4)) u.shield = Math.min(u.shieldMax, u.shield + u.shieldMax * (u.shRegen || 0.08) * dt);
     if (u.life !== undefined) { u.life -= dt; if (u.life <= 0) { u.alive = false; if (u.carry || u.fetch) dropCarry(b, u); fx(b, { k: 'boom', x: u.x, y: u.y, r: 14, c: 'kinetic' }); continue; } }
     u.healTgt = null;
+    if (u.mega && u.stun > T.megaStun) u.stun = T.megaStun;      /* a Mega shakes off a long stun */
     if (u.stun > 0) { u.stun -= dt; continue; }
     if (u.kind === 'struct') structStep(b, u, dt);
     else if (u.kind === 'turret') turretStep(b, u, dt);
@@ -1825,6 +1835,28 @@ function evolve(b, u, quiet) {
   }
   return true;
 }
+/* mega evolution, past Apex: set by a d20 on a push, it happens when the camp wakes. The elite grows huge, hits harder and splashes,
+   carries its faction's trait several times over, shakes off long stuns, and changes no further */
+function megaEvolve(b, u) {
+  var E = D.EVOLVE[b.faction], M = D.MEGA[b.faction] || {}, hm = (T.megaHp + T.megaHpTier * (b.tier - 1)) * (M.hp || 1), dm = T.megaDmg * (M.dmg || 1), add;
+  if (!u.alive || !u.megaSet) return false;
+  u.megaSet = false; u.mega = true; u.evoN = T.evoMax + 1; u.evo = 0;
+  u.max *= hm; u.hp = u.max;
+  u.dmg *= dm; if (u.boom) u.boom.dmg *= dm;
+  u.spd *= T.megaSpd; u.r *= T.megaSize; u.aoe = Math.max(u.aoe || 0, T.megaAoe);
+  u.cost = (u.cost || 1) * 4; u.prio = Math.max(u.prio || 1, 3);
+  if (E) {
+    if (E.k === 'regen') u.regen = E.v * T.megaTrait;
+    else if (E.k === 'plate') u.dr = Math.min(0.5, E.v * T.megaTrait);
+    else if (E.k === 'shield' && !b.wx.noShield) { add = u.max * E.v * T.megaTrait; u.shieldMax = (u.shieldMax || 0) + add; u.shield = (u.shield || 0) + add; }
+    else if (E.k === 'quick') { u.rate *= 1 + (E.v - 1) * T.megaTrait; u.spd *= 1 + (E.v2 - 1) * T.megaTrait; }
+  }
+  u.name = 'Mega ' + u.d.name;
+  b.megaUp++; b.stats.evo++;
+  fx(b, { k: 'mega', x: u.x, y: u.y, r: u.r, c: b.fac.accent, s: u.name });
+  return true;
+}
+Sim.megaEvolve = megaEvolve;
 Sim.evolve = evolve;
 Sim.hit = hit;
 Sim._spawnWave = spawnWave; Sim._stepEvolve = stepEvolve;      /* for the checks */
@@ -2731,7 +2763,7 @@ Sim.summary = function (b) {
     result: b.result, t: Math.round(b.t), kills: b.kills, left: b.enemies, lost: b.lost, sent: b.deployed.length,
     cpEnd: Math.round(b.cp * 10) / 10, calls: st.calls, ff: st.tookAll > 0 ? st.ff / st.tookAll : 0, top: top,
     lzCamps: st.lzCamps, bossHp: boss ? boss.hp / boss.max : -1, keysLeft: b.keysLeft || 0, holdT: Math.round(b.holdT || 0),
-    timeout: b.result === 'lost' && b.t > b.timeout, weather: b.weather, grown: b.grown, ground: b.groundClear, powers: st.powers, orders: st.orders,
+    timeout: b.result === 'lost' && b.t > b.timeout, weather: b.weather, grown: b.grown, ground: b.groundClear, rolls: b.rolls.slice(), megas: b.megaUp, megaKills: b.megaKills, powers: st.powers, orders: st.orders,
     squad: b.deployed.map(function (u) { return u.tr.id; }), waves: b.survived || 0
   };
 };

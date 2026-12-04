@@ -45,6 +45,11 @@ D.TUNE = {
   growPay: 0.35, growXp: 15,        // per strip cleared: this share of the zone's pay on top, and promotion points for each trooper
   growTime: 150, growWake: 28, growWakeEvery: 14,   // seconds added to the clock per strip; when its nearest camp wakes on its own, and the gap to the next
   growCp: 2,                // command points Fleet adds for each push, which also lands a supply drop by the squad
+  megaRoll: 14, megaTwin: 20,   // each push rolls a d20: this or more sets an elite on the new ground to mega evolve when its camp wakes; a natural 20 sets two
+  megaHp: 2.2, megaHpTier: 0.3, megaDmg: 1.6, megaSpd: 0.9, megaSize: 1.9,   // a Mega's health (times, plus this much a tier), damage, speed and size over the elite it was
+  megaTrait: 1.75, megaAoe: 30, megaStun: 0.6,   // its faction's trait this many times over, the splash on every hit, the longest it stays stunned
+  megaCamp: 0.7,            // a Mega's camp holds this share of its usual escort
+  megaPay: 0.25, megaXp: 10,   // each Mega brought down on a won drop: this share more requisition, and this much experience for every trooper
   psiDmg: 2.5,             // a hostile under Dominate hits its own side this much harder than it hits the squad
   /* evolving enemies */
   evoTime: 30, evoNext: 1.5,      // seconds awake before a hostile evolves, and how much longer the second change takes
@@ -628,6 +633,14 @@ D.FACTIONS = {
 };
 D.FACTION_ORDER = ['brood', 'severed', 'choir', 'veiled'];
 /* what a hostile left alive becomes: every change adds health and damage, and its faction's own trait */
+/* mega evolution: the elite a d20 on a push sets to change, and what the change looks like; hp and dmg scale T.megaHp and T.megaDmg for that faction,
+   so a ranged Mega that splashes from cover is no certain wipe and a melee one is still a fight */
+D.MEGA = {
+  brood:   { key: 'brute', hp: 1.2, dmg: 1.1, text: 'A Carapace Brute splits its shell and keeps on growing.' },
+  severed: { key: 'technical', hp: 0.75, dmg: 0.5, text: 'A Gun Truck welds every plate in the scrapyard onto itself and rolls out a fortress.' },
+  choir:   { key: 'bulwark', hp: 0.9, dmg: 0.8, text: 'A Bulwark rebuilds itself around a second core.' },
+  veiled:  { key: 'warden', hp: 0.9, dmg: 0.7, text: 'A Warden folds the Rift around itself and steps out vast.' }
+};
 D.EVOLVE = {
   brood:   { k: 'regen', v: 0.02, text: 'regrows 2% of its health a second once out of fire' },
   severed: { k: 'plate', v: 0.15, text: 'bolts on salvaged plate and takes 15% less damage' },
