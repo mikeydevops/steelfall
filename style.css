@@ -284,6 +284,30 @@ button.hot { border-color: var(--gold); color: #ffe9a8; background: #2a2208; }
 .dl { display: grid; grid-template-columns: 44px 1.6fr 0.7fr 1.5fr 0.7fr 1.4fr; gap: 10px; align-items: center; padding: 9px 12px; background: rgba(14, 20, 29, 0.9); border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
 .dn { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .ds { color: var(--dim); } .ds small { display: block; font-size: 11px; } .dst { text-align: right; }
 .dl.st-kia { border-color: #6a2a24; background: #170d0c; } .dl.st-wounded { border-color: #5a4a1a; }
+/* the orbital run */
+#space { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+.orbit .stage { background: #020308; }
+.ohull { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); flex-wrap: wrap; }
+.ohull i { position: relative; width: 120px; height: 10px; background: #1d2736; border-radius: 3px; overflow: hidden; } .ohull i.sb { width: 70px; }
+.ohull em { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #4fb87a, #b8f0c8); transition: width 0.15s; }
+.ohull i.mid em { background: linear-gradient(90deg, #c8a83a, #fff0a0); } .ohull i.low em { background: linear-gradient(90deg, #d8402e, #ffa090); } .ohull i.sb em { background: linear-gradient(90deg, #2a88b8, #9fe4ff); }
+.opods { display: flex; gap: 3px; } .opods b { width: 11px; height: 11px; border-radius: 3px; background: #6fd69a; } .opods b.mid { background: #e8c84a; } .opods b.low { background: #ff5a4a; } .opods b.gone { background: #2a2f38; }
+.ograde { display: flex; flex-direction: column; justify-content: center; flex: none; min-width: 128px; } .ograde b { font-size: 15px; text-transform: uppercase; letter-spacing: 0.05em; } .ograde span { font-size: 11px; color: var(--dim); }
+.og-clean, .dfoot b.og-clean { color: #6fd69a; } .og-rough, .dfoot b.og-rough { color: #e8c84a; } .og-off, .dfoot b.og-off { color: #ffb347; } .og-shot, .dfoot b.og-shot { color: #ff5a4a; }
+.endcard h1.og-clean { color: #6fd69a; text-shadow: 0 0 30px rgba(111, 214, 154, 0.5); } .endcard h1.og-rough { color: #e8c84a; text-shadow: 0 0 30px rgba(232, 200, 74, 0.5); }
+.endcard h1.og-off { color: #ffb347; text-shadow: 0 0 30px rgba(255, 150, 40, 0.5); } .endcard h1.og-shot { color: #ff5a4a; text-shadow: 0 0 30px rgba(255, 60, 40, 0.6); }
+.ocard { padding: 16px; overflow-y: auto; } .ocard p { max-width: 560px; color: #c5d0dc; margin: 0; }
+.ocard .olines { list-style: none; padding: 0; margin: 0; max-width: 560px; text-align: left; } .ocard .olines li { padding: 3px 0 3px 18px; position: relative; color: #d7e0ea; font-size: 14px; }
+.ocard .olines li:before { content: ''; position: absolute; left: 4px; top: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--cyan); }
+.supb.wait { opacity: 0.6; }
+.orbit .supb { min-width: 110px; }
+.oaim { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 14px; background: rgba(7, 10, 16, 0.88); border: 1px solid var(--amber); border-radius: 6px; white-space: nowrap; }
+.oaim[hidden] { display: none; } .oaim span { color: var(--amber); text-transform: uppercase; font-size: 13px; letter-spacing: 0.06em; }
+.dhead { position: relative; } .dtoggle { margin: -8px 0 14px; }
+.tscroll { overflow-x: auto; }
+.dshort td { white-space: nowrap; } .dshort td:first-child { white-space: normal; min-width: 150px; } .dshort td .tag { margin-left: 4px; }
+.dshort tr.tot td { font-weight: 700; color: var(--text); border-top: 1px solid var(--line); background: rgba(255, 210, 74, 0.05); }
+.dshort tr.st-kia td { color: #8a95a5; }
 .dfoot { margin-top: 18px; } .dfoot p { color: #b9c6d6; } .dfoot b { color: var(--amber); } .dfoot button { margin-top: 10px; }
 
 /* ---------- overlays ---------- */
@@ -322,6 +346,8 @@ button.hot { border-color: var(--gold); color: #ffe9a8; background: #2a2208; }
   .orders { bottom: 4px; padding: 5px 6px; gap: 4px; } .obtns { gap: 4px; } .obtns button { padding: 6px 8px; font-size: 12px; } .obtns small { display: none; }
   .launch { justify-content: space-between; } .launch span { font-size: 12px; }
   .skrow { grid-template-columns: 1fr; gap: 4px; } .skrow > span { padding-top: 0; }
+  .orbit .ograde { width: 100%; min-width: 0; flex-direction: row; align-items: baseline; gap: 8px; }
+  .orbit .supb { min-width: 0; flex: 1 1 30%; }
 }
 
 /* celebrations: a won zone, a freed world, a secured sector */

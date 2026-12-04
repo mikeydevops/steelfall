@@ -470,6 +470,12 @@ Game.zoneState = function (G, wi, zi) {
 Game.isReplay = function (G, z) { return !!(z && !G.skirmish && z.type !== 'endless' && G.done && G.done[z.id]); };
 Game.replayPay = function (G, z) { return Math.round(Game.reward(G, z) * T.replayPay); };
 Game.worldDone = function (G, wi) { var zs = D.WORLDS[wi].zones; return !!G.done[zs[zs.length - 1].id]; };
+/* the orbital run comes before a drop into hostile ground: a zone not cleared on this tour, on a world not yet freed. Never an endless drop */
+Game.orbitDue = function (G, z) {
+  if (!z || G.skirmish || z.type === 'endless' || (G.done && G.done[z.id])) return false;
+  var wi = Game.worldOf(z);
+  return !(wi >= 0 && Game.worldDone(G, wi));
+};
 Game.clearedIn = function (G, wi) { return D.WORLDS[wi].zones.filter(function (q) { return G.done[q.id]; }).length; };
 
 Game.spec = function (G, z, faction, squad, reserves, supports, aid, wings) {
@@ -734,7 +740,7 @@ Game.recordsCsv = function (G) {
 Game.finish = function (G, z, b) {
   var rep = Sim.report(b), won = b.result === 'won', endless = z.type === 'endless', replay = Game.isReplay(G, z), day0 = G.day;
   Game.recs(G);
-  var out = { medsUsed: b.stats.meds || 0, droneFetch: b.stats.droneFetch || 0, result: b.result, lines: [], rq: 0, bonus: 0, zone: z.name, kills: b.kills, time: Math.round(b.t), newWorld: null, campaignWon: false, replacements: 0, sent: [], back: [], threat: 0, streak: 0, notes: [], say: [], replay: replay, grown: b.grown || 0, groundClear: b.groundClear || 0, rolls: (b.rolls || []).slice(), megas: b.megaUp || 0, megaKills: b.megaKills || 0, megaDown: (b.megaDown || []).slice() };
+  var out = { medsUsed: b.stats.meds || 0, droneFetch: b.stats.droneFetch || 0, result: b.result, lines: [], rq: 0, bonus: 0, zone: z.name, kills: b.kills, time: Math.round(b.t), newWorld: null, campaignWon: false, replacements: 0, sent: [], back: [], threat: 0, streak: 0, notes: [], say: [], replay: replay, grown: b.grown || 0, groundClear: b.groundClear || 0, rolls: (b.rolls || []).slice(), megas: b.megaUp || 0, megaKills: b.megaKills || 0, megaDown: (b.megaDown || []).slice(), orbit: b.orbit ? { k: b.orbit.k, name: b.orbit.name, hull: b.orbit.hull, capital: !!b.orbit.capital, capName: b.orbit.capName || '' } : null };
   var base = won ? T.kiaWin : (b.result === 'extracted' || endless ? T.kiaExtract : T.kiaLose);
   var fresh = {}, anyDown = false;
   var mentors = rep.map(function (r) { return Game.byId(G, r.id); }).filter(function (t) { return t && t.feats.indexOf('mentor') >= 0; });
@@ -846,7 +852,8 @@ Game.finish = function (G, z, b) {
     if (b.fieldClear) out.clearRq = Math.round(out.rq * T.clearPay);
     if (b.groundClear) out.groundRq = Math.round(out.rq * T.growPay * b.groundClear);      /* new ground taken */
     if (b.megaKills) out.megaRq = Math.round(out.rq * T.megaPay * b.megaKills);      /* Megas brought down */
-    G.rq += out.rq + out.bonus + (out.clearRq || 0) + (out.groundRq || 0) + (out.megaRq || 0);
+    if (b.orbit && b.orbit.capital) out.orbitRq = Math.round(out.rq * ((D.ORBIT && D.ORBIT.capPay) || 0.15));      /* the capital ship destroyed in orbit */
+    G.rq += out.rq + out.bonus + (out.clearRq || 0) + (out.groundRq || 0) + (out.megaRq || 0) + (out.orbitRq || 0);
     if (!replay) G.streak = 0;
     var first = !G.done[z.id];
     G.done[z.id] = true;
@@ -896,8 +903,8 @@ Game.finish = function (G, z, b) {
   var cl = {};
   for (var lk in b.callKills || {}) cl[lk] = b.callKills[lk];
   G.log.push({ day: day0, zone: z.name, type: z.type, result: b.result, kills: b.kills, time: Math.round(b.t), waves: endless ? b.survived || 0 : 0,
-    rq: (out.rq || 0) + (out.bonus || 0) + (out.clearRq || 0) + (out.groundRq || 0) + (out.megaRq || 0), mvp: out.mvp ? out.mvp.name : '', replay: !!replay, calls: cl,
-    lines: out.lines.map(function (l) { return { n: l.name, c: l.cls, k: l.kills, d: l.dealt, h: l.healed, s: l.status, e: l.evac ? 1 : 0 }; }) });
+    rq: (out.rq || 0) + (out.bonus || 0) + (out.clearRq || 0) + (out.groundRq || 0) + (out.megaRq || 0) + (out.orbitRq || 0), orbit: b.orbit ? b.orbit.name : '', mvp: out.mvp ? out.mvp.name : '', replay: !!replay, calls: cl,
+    lines: out.lines.map(function (l) { return { n: l.name, c: l.cls, k: l.kills, d: l.dealt, h: l.healed, s: l.status, e: l.evac ? 1 : 0, x: l.status === 'kia' ? 0 : l.xp || 0 }; }) });
   if (G.log.length > T.logMax) G.log.splice(0, G.log.length - T.logMax);
   out.logged = true;
   return out;

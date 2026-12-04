@@ -1,13 +1,13 @@
 /* Steelfall screens, input and the frame loop. */
 (function (root) {
 'use strict';
-var SF = root.SF, D = SF.D, Sim = SF.Sim, Game = SF.Game, R = SF.Render, T = D.TUNE;
+var SF = root.SF, D = SF.D, Sim = SF.Sim, Game = SF.Game, R = SF.Render, T = D.TUNE, Space = SF.Space, SV = SF.SpaceView;
 var SET_KEY = 'steelfall-settings-v1', STEP = 1 / 30;
 var app, toastEl, bg, bgx;
 var S = SF.state = {
   screen: 'title', G: null, slot: 1, naming: 0, tab: 'sector', world: 0, zone: null, faction: null, pod: [], res: [], aid: [], b: null,
   ui: {}, speed: 1, paused: false, auto: false, acc: 0, autoT: 0, hudT: 0, ended: false, endT: 0, report: null,
-  touch: false, extractArm: 0, modal: null, sk: { env: 'jungle', weather: 'clear', faction: 'brood', type: 'clear', tier: 4 },
+  touch: false, extractArm: 0, modal: null, sk: { env: 'jungle', weather: 'clear', faction: 'brood', type: 'clear', tier: 4, orbit: 'on' }, o: null, ospec: null, oui: {}, oacc: 0, oend: false,
   set: { sound: false, music: false, speed: 1, auto: false }
 };
 
@@ -437,6 +437,12 @@ function mStep(I, t) {
 /* how hot the fight is: awake hostiles, up to ten; nothing outside a running drop */
 function mHeat() {
   var b = S.b, n = 0, mg = 0, i, u;
+  if (S.screen === 'orbit') {      /* the orbital run: hostiles close, the capital ship and lane fire run it hot */
+    var o = S.o, on = 0;
+    if (!o || o.phase !== 'run') return 0;
+    for (i = 0; i < o.units.length; i++) { u = o.units[i]; if (u.side === 1 && u.alive && !u.hidden && u.k !== 'mine' && Math.abs(u.x - o.car.x) < 700) on++; }
+    return Math.min(1, on / 10 + (o.cap && o.cap.alive ? 0.4 : 0) + (o.bands.length ? 0.2 : 0));
+  }
   if (S.screen !== 'battle' || !b || S.ended || b.phase !== 'fight') return 0;
   for (i = 0; i < b.units.length; i++) { u = b.units[i]; if (u.alive && u.side === 1 && !u.idle) { n++; if (u.mega) mg = 1; } }
   return Math.min(1, n / 10 + mg * 0.5);      /* a Mega awake runs it hot */
@@ -458,7 +464,7 @@ function mFade(I) {
 function musicWant() { return S.set.music ? themeHere() : null; }
 /* a song picked from the list plays on every screen, over the ground's own texture; follow leaves the pick out */
 function themeHere(follow) {
-  var z = S.zone, w = null, i, key, onZone = !!z && (S.screen === 'brief' || S.screen === 'battle' || S.screen === 'debrief');
+  var z = S.zone, w = null, i, key, onZone = !!z && (S.screen === 'brief' || S.screen === 'orbit' || S.screen === 'battle' || S.screen === 'debrief');
   if (!follow && S.set.song && THEMES[S.set.song]) return { key: S.set.song, env: onZone ? z.env || null : null };
   if (onZone) {
     if (z.wi != null) w = D.WORLDS[z.wi];
@@ -507,7 +513,7 @@ function songPanel(pop) {
 /* redraws whatever shows the songs, keeping the list where it was scrolled */
 function songRefresh() {
   var l = document.querySelector('.songlist'), st = l ? l.scrollTop : 0, p = $('#songpop');
-  if (S.screen === 'battle') { if (p && !p.hidden) p.innerHTML = songPanel(true); songUi(); }
+  if (S.screen === 'battle' || S.screen === 'orbit') { if (p && !p.hidden) p.innerHTML = songPanel(true); songUi(); }
   else draw();
   l = document.querySelector('.songlist'); if (l) l.scrollTop = st;
 }
@@ -603,6 +609,7 @@ VIEW.title = function () {
     '<button data-act="sound">Sound: ' + (S.set.sound ? 'on' : 'off') + '</button>' +
     '<button data-act="music">Music: ' + (S.set.music ? 'on' : 'off') + '<small>A theme for the sector and one for every world</small></button>' +
     '<button data-act="songs">Songs<small>Pick one to play everywhere, or let each world play its own</small></button>' +
+    '<button data-act="autoorbit">Auto orbit: ' + (S.set.autoorbit ? 'on' : 'off') + '<small>The crew flies the orbital run; take the helm any time</small></button>' +
     '<button data-act="autodrop">Auto drop: ' + (S.set.autodrop ? 'on' : 'off') + '<small>Pods land on the suggested zones without asking</small></button>' +
     '<button data-act="autopush">Auto push: ' + (S.set.autopush ? 'on' : 'off') + '<small>Cleared zones push into new ground without asking</small></button>' +
     '</div><input type="file" id="impfile" accept=".json,application/json" hidden></div>';
@@ -1097,11 +1104,12 @@ function recordsTab() {
   if (!G.log.length) h += '<p class="note">Every drop from now on is written here.</p>';
   for (var i = G.log.length - 1; i >= 0; i--) {
     var e = G.log[i], rs = e.result === 'won' ? (e.type === 'endless' ? 'Lifted out' : 'Won') : e.result === 'extracted' ? 'Extracted' : e.type === 'endless' ? 'Overrun' : 'Lost';
-    h += '<div class="logi' + (S.logOpen === i ? ' open' : '') + '" data-act="logopen" data-i="' + i + '"><b>Day ' + e.day + '</b> ' + esc(e.zone) + (e.replay ? ' (again)' : '') + ': <span class="' + (e.result === 'won' ? 'good' : 'warn') + '">' + rs + '</span>, ' + num(e.kills) + ' destroyed in ' + e.time + ' s' + (e.waves ? ', ' + count(e.waves, 'wave') : '') + (e.rq ? ', +' + num(e.rq) + ' RQ' : '') + (e.mvp ? '. Honors: ' + esc(e.mvp) : '') + '</div>';
+    h += '<div class="logi' + (S.logOpen === i ? ' open' : '') + '" data-act="logopen" data-i="' + i + '"><b>Day ' + e.day + '</b> ' + esc(e.zone) + (e.replay ? ' (again)' : '') + ': <span class="' + (e.result === 'won' ? 'good' : 'warn') + '">' + rs + '</span>, ' + num(e.kills) + ' destroyed in ' + e.time + ' s' + (e.waves ? ', ' + count(e.waves, 'wave') : '') + (e.rq ? ', +' + num(e.rq) + ' RQ' : '') + (e.orbit ? '. Orbit: ' + esc(e.orbit) : '') + (e.mvp ? '. Honors: ' + esc(e.mvp) : '') + '</div>';
     if (S.logOpen === i) {
-      h += '<table class="rtab logt"><tr><th>Trooper</th><th>Kills</th><th>Damage</th><th>Healed</th><th>After</th></tr>' + e.lines.map(function (l) {
-        return '<tr><td>' + chip(l.c) + ' ' + esc(l.n) + '</td><td>' + num(l.k) + '</td><td>' + num(l.d) + '</td><td>' + num(l.h) + '</td><td>' + (l.s === 'kia' ? '<span class="bad">Killed in action</span>' : l.s === 'wounded' ? '<span class="warn">Wounded' + (l.e ? ', taken aboard' : '') + '</span>' : '<span class="ok">Fit</span>') + '</td></tr>';
-      }).join('') + '</table>';
+      var lx = e.lines.some(function (l) { return l.x !== undefined; });
+      h += '<div class="tscroll"><table class="rtab logt"><tr><th>Trooper</th><th>Kills</th><th>Damage</th><th>Healed</th>' + (lx ? '<th>XP</th>' : '') + '<th>After</th></tr>' + e.lines.map(function (l) {
+        return '<tr><td>' + chip(l.c) + ' ' + esc(l.n) + '</td><td>' + num(l.k) + '</td><td>' + num(l.d) + '</td><td>' + num(l.h) + '</td>' + (lx ? '<td>' + (l.s === 'kia' || l.x === undefined ? '' : '+' + num(l.x)) + '</td>' : '') + '<td>' + (l.s === 'kia' ? '<span class="bad">Killed in action</span>' : l.s === 'wounded' ? '<span class="warn">Wounded' + (l.e ? ', taken aboard' : '') + '</span>' : '<span class="ok">Fit for duty</span>') + '</td></tr>';
+      }).join('') + '</table></div>';
       var lc = Object.keys(e.calls || {});
       if (lc.length) h += '<p class="note">Call-in kills: ' + lc.map(function (k) { return esc(Game.callName(k)) + ' ' + num(e.calls[k]); }).join(', ') + '.</p>';
     }
@@ -1148,6 +1156,7 @@ VIEW.skirmish = function () {
     row('Weather', 'weather', D.WEATHER_ORDER, function (v) { return D.WEATHER[v].name; }) +
     row('Mission', 'type', ['clear', 'hold', 'demolish', 'boss', 'endless'], function (v) { return D.TYPES[v].name; }) +
     row('Tier', 'tier', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], function (v) { return v; }) +
+    row('Orbital run', 'orbit', ['on', 'off'], function (v) { return v === 'on' ? 'Fly it first' : 'Straight to the drop'; }) +
     '<div class="skinfo"><p><b>' + D.FACTIONS[k.faction].name + '.</b> ' + D.FACTIONS[k.faction].text + ' ' + D.FACTIONS[k.faction].tips + '</p><p><b>' + D.ENVS[k.env].name + '.</b> ' + D.ENVS[k.env].text + '</p><p><b>' + D.WEATHER[k.weather].name + '.</b> ' + D.WEATHER[k.weather].text + '</p></div>' +
     '<div class="waitrow"><button data-act="skplan" class="big">Plan the drop</button></div></main>';
 };
@@ -1176,6 +1185,7 @@ VIEW.brief = function () {
     '<div class="irow"><b>Evolving</b><span>' + evoBrief(G, z, fk) + '</span></div>' +
     (Game.adaptOf(G, fk) ? '<div class="irow"><b class="warn">Adapted</b><span>The ' + fac.short + ' have adapted to ' + dtName(Game.adaptOf(G, fk).t).toLowerCase() + ' damage: it does ' + Math.round(Game.adaptOf(G, fk).cut * 100) + '% less to them. It wears off as another type takes the lead.</span></div>' : '') +
     '<div class="irow"><b>Expect</b><span>' + foes.join(', ') + (z.type === 'boss' ? ', and the ' + fac.units[fac.boss].name : z.type === 'endless' ? ', stronger kinds every third wave, and the ' + fac.units[fac.boss].name + ' every fifth' : '') + '.</span></div>' +
+    (orbitDueNow() ? '<div class="irow"><b>Orbit</b><span>Hostile ground: the carrier runs the ' + esc(D.ORBIT_FAC[fk].name) + ' picket before the drop. ' + esc(D.ORBIT_FAC[fk].text) + ' How whole the carrier comes through sets how the pods go in.' + (S.set.autoorbit ? ' Auto orbit is on: the crew flies it unless you take the helm.' : '') + '</span></div>' : '') +
     (G.skirmish ? '' : '<div class="irow"><b>Reward</b><span>' + (z.type === 'endless' ? Game.reward(G, z) + ' RQ banked for every wave beaten, more from every third wave as the tier rises. The squad keeps it even if overrun.' + (Game.endlessBest(G, z) ? ' Best here: ' + count(Game.endlessBest(G, z), 'wave') + '.' : '') : (Game.isReplay(G, z) ? Game.replayPay(G, z) + ' RQ, half of a first clear, plus 15% if nobody goes down. Cleared before: the troopers earn full experience, and threat, the losing streak and the zones stay as they are.' : Game.reward(G, z) + ' RQ, plus 15% if nobody goes down.')) + '</span></div>') +
     (G.boon && Game.boonText(G.boon) ? '<div class="irow"><b>Edge</b><span>' + Game.boonText(G.boon) + ', from the ship, this drop only.</span></div>' : '') +
     (G.skirmish || z.type === 'endless' ? '' : '<div class="irow"><b>Stuck?</b><span><button data-act="waysbrief" class="sm">Ways to win this zone</button></span></div>') +
@@ -1199,7 +1209,7 @@ VIEW.brief = function () {
       '<div class="tra"><button data-act="topod" data-id="' + t.id + '" class="sm' + (inPod ? ' on' : '') + '">Pod</button><button data-act="tores" data-id="' + t.id + '" class="sm' + (inRes ? ' on' : '') + '">Reserve</button>' + sheetBtn(t).replace('Character sheet', 'Sheet') + '</div>';
     h += tcard(t, '<div class="tags">' + tags + bondTags(G, t) + '</div>' + act, inPod ? 'inpod' : inRes ? 'inres' : '');
   });
-  h += '</div></section></main><footer class="launch"><span>' + (seats ? podT.length + (used > 1 ? ' in ' + used + ' pods, ' : ' in the pod, ') + S.res.length + ' in reserve, ' + G.slots.length + ' call-ins' : 'Put at least one trooper in the pod') + '</span><button data-act="autodrop" class="ghost" title="On: every pod lands on a suggested landing zone the moment the battle opens, with the last formation. Off: you pick each zone.">Auto drop: ' + (S.set.autodrop ? 'on' : 'off') + '</button><button data-act="autopush" class="ghost" title="On: a cleared zone pushes into new ground without asking, and a dead boss with hostiles left means clearing the field first. Off: you choose each time.">Auto push: ' + (S.set.autopush ? 'on' : 'off') + '</button><button data-act="launch" class="big' + (seats ? '' : ' off') + '">Launch the pod' + (used > 1 ? 's' : '') + '</button></footer>';
+  h += '</div></section></main><footer class="launch"><span>' + (seats ? podT.length + (used > 1 ? ' in ' + used + ' pods, ' : ' in the pod, ') + S.res.length + ' in reserve, ' + G.slots.length + ' call-ins' : 'Put at least one trooper in the pod') + '</span>' + (orbitDueNow() ? '<button data-act="autoorbit" class="ghost" title="On: the crew flies the orbital run, and you can take the helm at any time. Off: you fly it.">Auto orbit: ' + (S.set.autoorbit ? 'on' : 'off') + '</button>' : '') + '<button data-act="autodrop" class="ghost" title="On: every pod lands on a suggested landing zone the moment the battle opens, with the last formation. Off: you pick each zone.">Auto drop: ' + (S.set.autodrop ? 'on' : 'off') + '</button><button data-act="autopush" class="ghost" title="On: a cleared zone pushes into new ground without asking, and a dead boss with hostiles left means clearing the field first. Off: you choose each time.">Auto push: ' + (S.set.autopush ? 'on' : 'off') + '</button><button data-act="launch" class="big' + (seats ? '' : ' off') + '">Launch the pod' + (used > 1 ? 's' : '') + '</button></footer>';
   return h;
 };
 
@@ -1223,13 +1233,26 @@ VIEW.battle = function () {
     '<button data-act="formlast" id="bformlast" class="sm" title="Posts and orders from the last drop">Last time</button></span><button data-act="rot" id="brot">Turn</button><button data-act="fire" id="bfire" class="big">Fire</button><button data-act="cancel" class="ghost">Cancel</button></div></div></div>';
 };
 
+/* the orbital run: the carrier's run to the drop window, before the drop */
+VIEW.orbit = function () {
+  return '<div class="battle orbit">' +
+    '<div class="btop"><div class="obj"><b id="oname"></b><span id="otxt"></span></div><div class="ohull" id="ohull"></div>' +
+    '<div class="ctl"><span class="songctl"><button data-act="songprev" class="sm ghost" title="Previous song ([)">&lsaquo;</button><button data-act="songlist" id="bsong" class="sm ghost" title="Songs: pick one, or step through them with [ and ]">&#9835;</button><button data-act="songnext" class="sm ghost" title="Next song (])">&rsaquo;</button></span>' +
+    '<button data-act="pause" id="opause" title="Space">Pause</button><button data-act="speed" id="ospeed" title="F">1x</button>' +
+    '<button data-act="oauto" id="oauto" title="A: the crew steers and fires the ship\'s systems">Autopilot: off</button>' +
+    '<button data-act="oskip" id="oskip" class="ghost" title="The crew flies the rest of the run at once">Skip</button></div></div>' +
+    '<div class="bmid"><div class="stage"><canvas id="space"></canvas><div class="banner" id="obanner"></div><div class="songpop" id="songpop" hidden></div><div class="oaim" id="oaim" hidden><span id="oaimtxt"></span><button data-act="ocancel" class="sm ghost">Cancel</button></div><div class="endcard ocard" id="ocard" hidden></div></div></div>' +
+    '<div class="bbot"><div class="ograde" id="ograde"></div><div class="sups" id="oabs"></div></div></div>';
+};
+
 VIEW.debrief = function () {
   var r = S.report, G = S.G, won = r.result === 'won';
   var title = r.endless ? (won ? count(r.waves, 'wave') + ' beaten' : 'Overrun') : won ? (r.groundClear ? 'New ground taken' : r.replay ? 'Cleared again' : 'Zone cleared') : r.result === 'extracted' ? 'Extracted' : 'Squad lost';
   var again = S.zone && (S.zone.type === 'endless' || r.replay || (!won && (G.skirmish || !G.done[S.zone.id])));
   var big = r.sector ? sectorPanel(r) : r.liberated ? worldPanel(r) : '';
+  if (S.set.dshort) return debriefShort(r, G, won, title, again, big);
   var h = '<main class="page debrief res-' + r.result + '">' + big + '<div class="dhead">' + (won && !big ? celeBanner('mission', title, 'Victory', [r.hue || 30]) : '<h1>' + title + '</h1>') +
-    '<p>' + esc(r.zone) + ', ' + r.kills + ' hostiles destroyed in ' + r.time + ' seconds.' + (r.endless ? ' ' + count(r.waves, 'wave') + ' beaten' + (r.best ? ', a new best here' : '') + '.' : '') + (r.mvp ? ' Mission honors go to ' + esc(r.mvp.name) + '.' : '') + '</p></div><div class="dlines">';
+    '<p>' + esc(r.zone) + ', ' + r.kills + ' hostiles destroyed in ' + r.time + ' seconds.' + (r.endless ? ' ' + count(r.waves, 'wave') + ' beaten' + (r.best ? ', a new best here' : '') + '.' : '') + (r.mvp ? ' Mission honors go to ' + esc(r.mvp.name) + '.' : '') + '</p><button data-act="dshort" class="sm dtoggle" title="One table: kills, damage, healing, experience and who is fit for duty">Short debrief</button></div><div class="dlines">';
   r.lines.forEach(function (l) {
     var st = l.status === 'kia' ? '<span class="bad">Killed in action</span>' : l.status === 'wounded' ? '<span class="warn">Wounded, out ' + l.days + ' day' + (l.days > 1 ? 's' : '') + (l.evac ? ', taken aboard' : '') + '</span>' : '<span class="ok">Fit for duty</span>';
     h += '<div class="dl st-' + l.status + '">' + chip(l.cls) + '<div class="dn"><b>' + esc(Game.rankOf(l) + ' ' + l.name) + '</b>' + (l.lvlUp ? '<span class="tag good">Promoted</span>' : l.lvls ? '<span class="tag good">Level ' + l.lvl + '</span>' : '') + (l.mvp ? '<span class="tag gold">Mission honors</span>' : '') + (l.flvl ? '<span class="tag">Field level +' + l.flvl + '</span>' : '') + (l.free ? '<span class="tag gold">Earned a free commission: ' + esc(l.free) + '</span>' : '') + (l.slots ? '<span class="tag gold">' + l.slots + ' augment slots</span>' : '') + '</div>' +
@@ -1238,10 +1261,10 @@ VIEW.debrief = function () {
   });
   h += '</div>';
   if (r.say && r.say.length) h += '<div class="says">' + r.say.map(function (q) { return '<p>' + chip(q.cls) + ' <b>' + esc(q.name) + '</b> <span class="quote">' + esc(q.text) + '</span></p>'; }).join('') + '</div>';
-  h += '<div class="dfoot">';
+  h += '<div class="dfoot">' + orbitLine(r);
   if (!G.skirmish) {
     if (r.endless) h += '<p><b>+' + r.rq + ' RQ</b> banked from ' + count(r.waves, 'wave') + ' beaten' + (won ? '' : ', all of it kept though the squad was overrun') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '. Threat and the zones are as they were.</p>';
-    else if (won) h += '<p><b>+' + r.rq + ' RQ</b>' + (r.replay ? ', half pay for a zone cleared before,' : '') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '.' + (r.clearRq ? ' <b>+' + r.clearRq + ' RQ</b> for clearing the field after the target fell.' : '') + (r.groundRq ? ' <b>+' + r.groundRq + ' RQ</b> for new ground taken' + (r.groundClear > 1 ? ', ' + r.groundClear + ' stretches of it' : '') + '.' : '') + (r.grown > (r.groundClear || 0) ? ' The last stretch of new ground still had hostiles on it, so it paid nothing more.' : '') + (r.megaRq ? ' <b>+' + r.megaRq + ' RQ</b> for bringing down ' + (r.megaKills === 1 ? esc((r.megaDown || [])[0] || 'a Mega') : r.megaKills + ' Megas') + '.' : '') + ((r.megas || 0) > (r.megaKills || 0) ? ' ' + (r.megas - (r.megaKills || 0) === 1 ? 'A Mega' : (r.megas - (r.megaKills || 0)) + ' Megas') + ' still stood at the end and paid nothing.' : '') + (r.replay ? ' Full experience. Threat, the losing streak and the zones are as they were.' : '') + '</p>';
+    else if (won) h += '<p><b>+' + r.rq + ' RQ</b>' + (r.replay ? ', half pay for a zone cleared before,' : '') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '.' + (r.clearRq ? ' <b>+' + r.clearRq + ' RQ</b> for clearing the field after the target fell.' : '') + (r.groundRq ? ' <b>+' + r.groundRq + ' RQ</b> for new ground taken' + (r.groundClear > 1 ? ', ' + r.groundClear + ' stretches of it' : '') + '.' : '') + (r.grown > (r.groundClear || 0) ? ' The last stretch of new ground still had hostiles on it, so it paid nothing more.' : '') + (r.megaRq ? ' <b>+' + r.megaRq + ' RQ</b> for bringing down ' + (r.megaKills === 1 ? esc((r.megaDown || [])[0] || 'a Mega') : r.megaKills + ' Megas') + '.' : '') + ((r.megas || 0) > (r.megaKills || 0) ? ' ' + (r.megas - (r.megaKills || 0) === 1 ? 'A Mega' : (r.megas - (r.megaKills || 0)) + ' Megas') + ' still stood at the end and paid nothing.' : '') + (r.orbitRq ? ' <b>+' + r.orbitRq + ' RQ</b> for the ' + esc(r.orbit && r.orbit.capName || 'capital ship') + ' destroyed in orbit.' : '') + (r.replay ? ' Full experience. Threat, the losing streak and the zones are as they were.' : '') + '</p>';
     else if (r.replay) h += '<p>' + esc(r.zone) + ' was cleared before, so this costs nothing but what it cost the troopers. Threat, the losing streak and the zones are as they were.</p>';
     else if (r.streak >= T.easeAt && r.threat <= 0) h += '<p><b>' + count(r.streak, 'drop') + ' lost in a row.</b> They think you are finished and ease off. Threat ' + (r.threat < 0 ? 'falls to ' : 'stays at ') + r.threatNow + '. Waiting for the wounded adds no threat until your next win.</p>';
     else h += '<p>The zone is still theirs, and they know you are coming. Threat ' + (r.threat > 0 ? 'rises to ' + r.threatNow : 'stays at ' + r.threatNow + ', as high as it goes') + '.</p>';
@@ -1277,6 +1300,38 @@ VIEW.debrief = function () {
   return h;
 };
 
+/* the orbital run, in a line */
+function orbitLine(r) {
+  var o = r.orbit;
+  return o ? '<p>Orbital run: <b class="og-' + o.k + '">' + esc(o.name) + '</b>, the carrier came through with ' + o.hull + '% of its hull' + (o.capital ? ', and the ' + esc(o.capName) + ' was destroyed' : '') + '.</p>' : '';
+}
+/* the short debrief: one table of who did what and who is fit for duty, squad totals, the pay in a line, and the way on */
+function debriefShort(r, G, won, title, again, big) {
+  var tk = 0, td = 0, th = 0, tx = 0, fit = 0, pay = (r.rq || 0) + (r.bonus || 0) + (r.clearRq || 0) + (r.groundRq || 0) + (r.megaRq || 0) + (r.orbitRq || 0);
+  var h = '<main class="page debrief short res-' + r.result + '">' + big + '<div class="dhead"><h1>' + title + '</h1>' +
+    '<p>' + esc(r.zone) + ', ' + r.kills + ' hostiles destroyed in ' + r.time + ' seconds.' + (r.mvp ? ' Mission honors go to ' + esc(r.mvp.name) + '.' : '') + '</p>' +
+    '<button data-act="dshort" class="sm dtoggle on" title="Every line of the debrief">Full debrief</button></div>';
+  h += '<div class="tscroll"><table class="rtab dshort"><tr><th>Trooper</th><th>Kills</th><th>Damage</th><th>Healed</th><th>XP</th><th>Status</th></tr>' + r.lines.map(function (l) {
+    var dead = l.status === 'kia', hurt = l.status === 'wounded';
+    tk += l.kills || 0; td += l.dealt || 0; th += l.healed || 0; tx += dead ? 0 : l.xp || 0; if (!dead && !hurt) fit++;
+    var st = dead ? '<span class="bad">Killed in action</span>' : hurt ? '<span class="warn">Wounded, out ' + count(l.days || 1, 'day') + (l.evac ? ', aboard' : '') + '</span>' : '<span class="ok">Fit for duty</span>';
+    return '<tr class="st-' + l.status + '"><td>' + chip(l.cls) + ' ' + esc(Game.rankOf(l) + ' ' + l.name) + (l.lvlUp ? ' <span class="tag good">Promoted</span>' : l.lvls ? ' <span class="tag good">Level ' + l.lvl + '</span>' : '') + (l.mvp ? ' <span class="tag gold">Honors</span>' : '') + '</td>' +
+      '<td>' + num(l.kills || 0) + '</td><td>' + num(l.dealt || 0) + '</td><td>' + num(l.healed || 0) + (l.revived ? ' <small>+' + l.revived + ' revived</small>' : '') + '</td><td>' + (dead ? '' : '+' + num(l.xp || 0)) + '</td><td>' + st + '</td></tr>';
+  }).join('') + '<tr class="tot"><td>Squad</td><td>' + num(tk) + '</td><td>' + num(td) + '</td><td>' + num(th) + '</td><td>+' + num(tx) + '</td><td>' + fit + ' of ' + r.lines.length + ' fit for duty</td></tr></table></div>';
+  h += '<div class="dfoot">' + orbitLine(r);
+  if (!G.skirmish) {
+    if (won || r.endless) h += '<p><b>+' + num(pay) + ' RQ</b> in all' + (r.replay ? ', half pay for a zone cleared before' : '') + '.</p>';
+    else if (r.replay) h += '<p>Cleared before: no pay, and threat is as it was.</p>';
+    else h += '<p>No pay. Threat ' + (r.threat > 0 ? 'rises to ' : r.threat < 0 ? 'falls to ' : 'stays at ') + r.threatNow + '.</p>';
+    var up = G.roster.filter(function (t) { return Game.waiting(t).any; });
+    if (up.length) h += '<p class="warn">' + count(up.length, 'trooper') + ' with attribute points or feats to choose. <button data-act="sheet" data-id="' + up[0].id + '" class="hot sm">Level up</button></p>';
+    if (r.newWorld) h += '<p class="good"><b>' + esc(r.newWorld) + '</b> is now in reach.</p>';
+  }
+  h += (again ? '<button data-act="retry" class="big">Plan this drop again</button> ' : '') +
+    '<button data-act="afterdebrief" class="' + (again ? '' : 'big') + '">' + (G.skirmish ? 'Another skirmish' : 'Back to the bridge') + '</button></div></main>';
+  return h;
+}
+
 var HOW = '<h2>How to play</h2>' +
   '<p><b>1. Read the zone.</b> Every drop zone has ground, weather for today and one enemy. Each of those favors some troopers and hurts others. The briefing tags every trooper green or red for that drop.</p>' +
   '<p><b>2. Load the pod.</b> Choose who rides down and who waits in reserve. Choose which call-ins the ship keeps ready.</p>' +
@@ -1311,6 +1366,13 @@ var HOW = '<h2>How to play</h2>' +
   '<p><b>23. Mega evolution.</b> Every push into new ground rolls a d20, and the die lands on screen. On ' + T.megaRoll + ' or more, an elite in the farthest new camp is set to mega evolve the moment its camp wakes; a natural 20 sets one in each of the two farthest camps. By faction it is the ' + Object.keys(D.MEGA).map(function (f) { return D.FACTIONS[f].units[D.MEGA[f].key].name; }).join(', the ') + '. ' +
   'A Mega is a giant: far more health, more with every tier, ' + Math.round((T.megaDmg - 1) * 100) + '% more damage at the base, a splash on every hit, its faction\'s trait ' + T.megaTrait + ' times over, and no long stuns. Its camp holds a smaller escort. ' +
   'Bring it down for ' + Math.round(T.megaPay * 100) + '% more requisition, ' + T.megaXp + ' more experience a trooper and a power core; it counts as a boss kill. A Mega still standing at the end pays nothing. Auto push rolls the same die.</p>' +
+  '<p><b>24. The orbital run.</b> A drop into hostile ground (a zone not yet taken, on a world not yet freed) starts in orbit: the troop carrier runs the enemy picket to the drop window, about ' + Math.round((D.ORBIT.len - D.ORBIT.x0) / D.ORBIT.spd) + ' seconds, with ' + D.ORBIT.escorts + ' escorts that fight on their own. ' +
+  'Every faction meets you with its own ships and its own trick: ' + D.FACTION_ORDER.map(function (f) { return D.ORBIT_FAC[f].name; }).join(', ') + '. ' +
+  'Steer with W and S, the arrow keys, or a tap on a lane, and keep out of the red: lane fire from a gunship or the capital ship hits everything in that lane when its count runs out. ' +
+  'The ship\'s systems, 1 to 5, cost no command points, only time to recharge: ' + D.ORBIT_ORDER.map(function (k, i) { return (i + 1) + ' ' + D.ORBIT_ABIL[k].name; }).join(', ') + '. Flak and the torpedo go where you tap; press the key twice to let the ship aim. ' +
+  'The hull left at the drop window sets how the pods go in: ' + D.ORBIT_GRADES.map(function (g) { return g.name + (g.at ? ' (' + Math.round(g.at * 100) + '% or more)' : '') + ': ' + (g.scatter ? 'up to ' + g.scatter + ' m off the mark and ' + g.delay + ' s late' : 'on the mark') + (g.cp ? ', ' + (g.cp > 0 ? '+' : '') + g.cp + ' CP' : '') + (g.wake ? ', the camps wake ' + Math.abs(g.wake) + ' s ' + (g.wake > 0 ? 'later' : 'sooner') : ''); }).join('; ') + '. ' +
+  'A pod hit in orbit sends its troopers down hurt; a carrier destroyed dumps every pod early. Destroy the capital ship for ' + D.ORBIT.capCp + ' more command points and ' + Math.round(D.ORBIT.capPay * 100) + '% more pay on a win. ' +
+  'Autopilot (A) lets the crew fly until you steer, Skip lets them fly the rest at once, and Auto orbit, on the title screen or in the briefing, starts every run on Autopilot. A skirmish can leave the run out.</p>' +
   '<p><b>Music and songs.</b> Music is off until you switch it on. With it on, the sector has its theme and every world its own, and a fight that heats up brings in a pulse. ' +
   'Songs, on the title screen, in the top bar of every screen and in the drop\'s top bar, lists every theme: press one to play it on every screen (that switches Music on), step through them with Previous and Next or the [ and ] keys, or choose Follow the world to let each world play its own again.</p>' +
   '<p><b>Saves.</b> The title screen has four save slots. A slot can be named, copied into an empty slot, written to a file, and read back in from that file. A file that is not a Steelfall campaign changes nothing.</p>' +
@@ -1326,8 +1388,9 @@ function draw() {
   S.modalDrawn = S.modal;
   app.innerHTML = VIEW[S.screen]() + (S.modal ? '<div class="modal" data-act="closemodal"><div class="mbox' + (typeof S.modal === 'function' ? ' wide' : '') + '">' + (typeof S.modal === 'function' ? S.modal() : S.modal) + '<button data-act="closemodal" class="big">Close</button></div></div>' : '');
   if (keep && document.querySelector('.mbox')) document.querySelector('.mbox').scrollTop = keep;
-  bg.style.display = S.screen === 'battle' ? 'none' : 'block';
+  bg.style.display = S.screen === 'battle' || S.screen === 'orbit' ? 'none' : 'block';
   if (S.screen === 'battle') mountBattle();
+  else if (S.screen === 'orbit') mountOrbit();
   musicSync();
 }
 
@@ -1406,7 +1469,7 @@ var ACT = {
   songnext: function () { songStep(1); },
   songfollow: function () { S.set.song = null; MUS.gest = true; saveSet(); musicSync(); songRefresh(); songScroll(); toast('Follow the world: each world plays its own theme' + (S.set.music ? '.' : ' once Music is on.')); },
   songmute: function () { S.set.music = !S.set.music; MUS.gest = true; saveSet(); musicSync(); songRefresh(); toast(S.set.music ? 'Music on.' : 'Music off.'); },
-  songlist: function () { var p = $('#songpop'); if (!p || S.screen !== 'battle') return ACT.songs(); p.hidden = !p.hidden; if (!p.hidden) { p.innerHTML = songPanel(true); songScroll(); } },
+  songlist: function () { var p = $('#songpop'); if (!p || (S.screen !== 'battle' && S.screen !== 'orbit')) return ACT.songs(); p.hidden = !p.hidden; if (!p.hidden) { p.innerHTML = songPanel(true); songScroll(); } },
   closemodal: function (d, el, ev) { if (ev && ev.target !== el && el.classList.contains('modal')) return; S.modal = null; draw(); },
   sound: function () { S.set.sound = !S.set.sound; saveSet(); draw(); if (S.set.sound) sound('alert'); },
   music: function () { S.set.music = !S.set.music; MUS.gest = true; saveSet(); draw(); toast(S.set.music ? 'Music on: the sector has its theme, and every world has its own.' : 'Music off.'); },
@@ -1426,6 +1489,7 @@ var ACT = {
   recsort: function (d) { S.recSort = d.k; draw(); },
   recopen: function (d) { S.recOpen = S.recOpen === d.id ? null : d.id; draw(); },
   logopen: function (d) { S.logOpen = S.logOpen === +d.i ? null : +d.i; draw(); },
+  dshort: function () { S.set.dshort = !S.set.dshort; saveSet(); draw(); root.scrollTo(0, 0); },
   recfile: function () {
     var G = S.G, name = 'steelfall-records-' + ((G.label || 'campaign').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'campaign') + '-day-' + G.day + '.csv';
     saveText(name, Game.recordsCsv(G), 'text/csv');
@@ -1616,11 +1680,28 @@ var ACT = {
     var all = podList(), packs = packNow() || [all], res = S.res.map(function (id) { return Game.byId(G, id); });
     var spec = Game.spec(G, S.zone, S.faction, packs[0], res, G.slots.slice(), S.aid, packs.slice(1));
     if (G.skirmish) spec.seed = (Date.now() & 0x7fffffff) || 1;
-    startBattle(spec);
+    if (orbitDueNow()) startOrbit(spec); else startBattle(spec);
   },
   /* battle */
-  pause: function () { S.paused = !S.paused; hud(true); },
-  speed: function () { S.speed = S.speed === 1 ? 2 : S.speed === 2 ? 4 : 1; S.set.speed = S.speed; saveSet(); hud(true); },
+  pause: function () { S.paused = !S.paused; if (S.screen === 'orbit') ohud(); else hud(true); },
+  speed: function () { S.speed = S.speed === 1 ? 2 : S.speed === 2 ? 4 : 1; S.set.speed = S.speed; saveSet(); if (S.screen === 'orbit') ohud(); else hud(true); },
+  /* the orbital run */
+  oab: function (d) { oAbility(d.id); },
+  oauto: function () { if (!S.o || S.o.phase !== 'run') return; S.o.auto = !S.o.auto; toast(S.o.auto ? 'Autopilot on: the crew steers and fires the ship\'s systems. Steer to take the helm back.' : 'Autopilot off: you have the helm.'); ohud(); },
+  oskip: function () { if (!S.o || S.o.phase !== 'run') return; Space.finish(S.o); otick(0); },
+  ocancel: function () { S.oui.arm = null; ohud(); },
+  odrop: function () {
+    if (!S.o || S.o.phase !== 'done') return;
+    var spec = S.ospec;
+    spec.orbit = S.o.res;
+    S.o = null; S.ospec = null;
+    startBattle(spec);
+  },
+  autoorbit: function () {
+    S.set.autoorbit = !S.set.autoorbit; saveSet();
+    if (S.screen === 'orbit' && S.o) { if (S.o.phase === 'run') S.o.auto = S.set.autoorbit; ohud(); } else draw();
+    toast(S.set.autoorbit ? 'Auto orbit on: the crew flies every orbital run. Steer or press A to take the helm.' : 'Auto orbit off: you fly the orbital run.');
+  },
   stance: function () { var b = S.b; if (!b || !b.landed || b.extractT >= 0) return; Sim.setStance(b, squadOrder(b) === 'hold' ? 'advance' : 'hold'); S.ui.arm = null; hud(true); },
   /* posts and orders */
   ord: function (d) {
@@ -1671,6 +1752,7 @@ var ACT = {
       S.report = { result: b.result, zone: S.zone.name, kills: b.kills, time: Math.round(b.t), rq: 0, bonus: 0, medsUsed: b.stats.meds || 0, droneFetch: b.stats.droneFetch || 0, endless: b.type === 'endless', waves: b.survived || 0, lines: Sim.report(b).map(function (r) {
         var t = Game.byId(G, r.id); return { id: t.id, name: t.name, cls: t.cls, lvl: t.lvl, off: t.off || 0, kills: r.kills, dealt: r.dealt, healed: r.healed, revived: r.revived, svcAdd: r.svcAdd || 0, flvl: r.flvl, xp: 0, status: r.downed ? 'wounded' : 'ok', days: 1 };
       }) };
+      S.report.orbit = b.orbit ? { k: b.orbit.k, name: b.orbit.name, hull: b.orbit.hull, capital: !!b.orbit.capital, capName: b.orbit.capName || '' } : null;
       var mv = b.result === 'won' ? Sim.mvp(b) : null;
       if (mv) { S.report.mvp = { id: mv.tr.id, name: mv.name }; S.report.lines.forEach(function (l) { if (l.id === mv.tr.id) l.mvp = true; }); }
     } else { S.report = Game.finish(G, S.zone, b); saveGame(); S.world = Math.min(S.world, G.world); if (S.report.newWorld) S.world = G.world; }
@@ -1715,6 +1797,144 @@ function startBattle(spec) {
   S.ui.sel = []; S.sqSig = '';
   show('battle');
   if (S.set.autodrop) autoDrop();
+}
+
+/* ------------------------------------------------------------------ the orbital run */
+/* a drop into hostile ground starts in orbit: a zone not yet taken on a world not yet freed, or a skirmish that asks for it */
+function orbitDueNow() {
+  var G = S.G, z = S.zone;
+  if (!G || !z) return false;
+  return G.skirmish ? S.sk.orbit !== 'off' && z.type !== 'endless' : Game.orbitDue(G, z);
+}
+function startOrbit(spec) {
+  var pods = [spec.squad.length].concat((spec.wings || []).map(function (w) { return w.length; }));
+  S.ospec = spec;
+  S.o = Space.create({ seed: spec.seed, faction: spec.faction, tier: spec.tier, pods: pods, env: spec.env, auto: !!S.set.autoorbit });
+  S.oui = { arm: null }; S.oacc = 0; S.hudT = 0; S.oend = false; S.paused = false; S.speed = S.set.speed || 1;
+  show('orbit');
+}
+function mountOrbit() {
+  var s = S.o, cv = $('#space');
+  if (!s || !cv) return;
+  SV.attach(cv); SV.begin(s);
+  $('#oname').textContent = 'Orbital run: ' + (S.zone ? S.zone.name : '');
+  $('#oabs').innerHTML = D.ORBIT_ORDER.map(function (id, i) {
+    var A = D.ORBIT_ABIL[id];
+    return '<button data-act="oab" data-id="' + id + '" id="oab-' + id + '" class="supb cat-orbital" title="' + esc(A.text) + (A.aim ? ' Press ' + (i + 1) + ' twice to let the ship aim it.' : '') + '"><span class="key">' + (i + 1) + '</span><b>' + A.name + '</b><small></small><i class="cool"></i></button>';
+  }).join('');
+  if (S.ro) S.ro.disconnect();
+  if (root.ResizeObserver) { S.ro = new root.ResizeObserver(function () { if (S.screen === 'orbit' && cv.isConnected) SV.layout(); }); S.ro.observe(cv); }
+  cv.addEventListener('pointerdown', oDown); cv.addEventListener('pointermove', oMove); cv.addEventListener('pointerup', oUp); cv.addEventListener('pointercancel', oUp);
+  cv.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') S.oui.mx = undefined; });
+  cv.addEventListener('contextmenu', function (e) { e.preventDefault(); S.oui.arm = null; ohud(); });
+  if (S.oend) oCard();
+  ohud();
+}
+function oPos(e) { var q = evPos(e); return SV.toWorld(q.x, q.y); }
+function oDown(e) {
+  var s = S.o, p, id, why;
+  if (!s || s.phase !== 'run') return;
+  p = oPos(e); S.oui.mx = p.x; S.oui.my = p.y;
+  if (S.oui.arm) {
+    id = S.oui.arm; S.oui.arm = null;
+    why = Space.use(s, id, p.x, p.y);
+    if (why) toast(D.ORBIT_ABIL[id].name + ': ' + why + '.');
+    ohud(); return;
+  }
+  S.oui.down = true; oSteer(p.y);
+  try { e.target.setPointerCapture(e.pointerId); } catch (er) {}
+}
+function oMove(e) { if (!S.o) return; var p = oPos(e); S.oui.mx = p.x; S.oui.my = p.y; if (S.oui.down && !S.oui.arm && S.o.phase === 'run') oSteer(p.y); }
+function oUp() { S.oui.down = false; }
+/* steering takes the helm from the autopilot */
+function oSteer(y) {
+  var s = S.o;
+  if (!s || s.phase !== 'run') return;
+  if (s.auto) { s.auto = false; toast('You have the helm. A gives it back to the autopilot.'); }
+  Space.steer(s, y); ohud();
+}
+/* a system: the plain ones fire at once; an aimed one waits for a tap, or aims itself on a second press */
+function oAbility(id) {
+  var s = S.o, A = D.ORBIT_ABIL[id], why, p;
+  if (!s || !A || s.phase !== 'run') return;
+  why = Space.canUse(s, id);
+  if (why) { toast(A.name + ': ' + why + '.'); return; }
+  if (A.aim && S.oui.arm !== id) { S.oui.arm = id; ohud(); return; }
+  if (A.aim) {
+    p = Space.aimFor(s, id);
+    if (!p) { toast(A.name + ': nothing in reach to aim at. Tap where it should go.'); return; }
+    Space.use(s, id, p.x, p.y); S.oui.arm = null;
+  } else Space.use(s, id);
+  ohud();
+}
+function otick(dt) {
+  var s = S.o, n = 0;
+  if (!s) return;
+  if (s.phase === 'run' && !S.paused) {
+    S.oacc += dt * S.speed;
+    while (S.oacc >= D.ORBIT.step && n++ < 14) { Space.step(s, D.ORBIT.step); S.oacc -= D.ORBIT.step; if (s.phase !== 'run') break; }
+    if (n >= 14) S.oacc = 0;
+  }
+  if (s.phase === 'done' && !S.oend) { S.oend = true; S.oui.arm = null; S.paused = false; oCard(); }
+  S.hudT -= dt;
+  if (S.hudT <= 0) { S.hudT = 0.1; ohud(); }
+}
+/* the result card: the grade, what it does to the drop, and the way down */
+function oCard() {
+  var s = S.o, r = s && s.res, el = $('#ocard');
+  if (!r || !el) return;
+  el.innerHTML = '<div class="vic">Orbital run</div><h1 class="og-' + r.k + '">' + r.name + '</h1><p>' + esc(r.text) + '</p>' +
+    '<ul class="olines">' + Space.lines(r).map(function (l) { return '<li>' + esc(l) + '</li>'; }).join('') + '</ul>' +
+    '<p class="dim">' + (r.dead ? 'The carrier was destroyed and its pods went out early. ' : 'The carrier came through with ' + r.hull + '% of its hull. ') + count(r.kills, 'hostile') + ' destroyed, ' + count(r.escLost, 'escort') + ' lost.</p>' +
+    '<button data-act="odrop" class="big">Begin the drop</button>';
+  el.hidden = false;
+  ohud();
+}
+function ohud() {
+  var s = S.o, el = $('#oabs'), c, hf, sf, g, left, h, i, k, band, lat;
+  if (!s || S.screen !== 'orbit' || !el) return;
+  c = s.car; hf = Math.max(0, c.hp / c.max); sf = Math.min(1, c.sh / c.shMax); g = s.res ? D.ORBIT_GRADES.filter(function (q) { return q.k === s.res.k; })[0] : Space.grade(hf);
+  left = Math.max(0, Math.ceil((s.L - c.x) / D.ORBIT.spd));
+  $('#otxt').textContent = s.phase !== 'run' ? g.name + '. ' + (s.res ? Space.lines(s.res)[0] : '') :
+    (S.oui.arm ? 'Tap where the ' + D.ORBIT_ABIL[S.oui.arm].name.toLowerCase() + ' goes, or press ' + (D.ORBIT_ORDER.indexOf(S.oui.arm) + 1) + ' again to let the ship aim it.' :
+      (s.auto ? 'Autopilot flying. ' : '') + 'Drop window in ' + left + ' s. ' + (s.auto ? 'Steer to take the helm.' : 'Steer with W and S, or tap a lane. Keep out of the red.'));
+  h = '<span>Hull</span><i class="hb' + (hf < 0.4 ? ' low' : hf < 0.7 ? ' mid' : '') + '"><em style="width:' + Math.round(hf * 100) + '%"></em></i>' +
+    '<span>Shield</span><i class="sb"><em style="width:' + Math.round(sf * 100) + '%"></em></i><span>Pods</span><span class="opods">';
+  for (i = 0; i < c.pods.length; i++) { k = c.pods[i].hp / c.pods[i].max; h += '<b class="' + (k <= 0 ? 'gone' : k < 0.35 ? 'low' : k < 0.7 ? 'mid' : '') + '" title="Pod ' + (i + 1) + ': ' + c.pods[i].n + ' aboard, ' + Math.round(k * 100) + '%"></b>'; }
+  $('#ohull').innerHTML = h + '</span>';
+  $('#ograde').innerHTML = '<b class="og-' + g.k + '">' + g.name + '</b><span>' + (s.phase === 'run' ? 'if the pods went now' : 'the pods go in') + '</span>';
+  D.ORBIT_ORDER.forEach(function (id) {
+    var b = $('#oab-' + id), A = D.ORBIT_ABIL[id], cd = s.cd[id] || 0;
+    if (!b) return;
+    b.className = 'supb cat-orbital' + (cd > 0 || s.phase !== 'run' ? ' wait' : ' ready') + (S.oui.arm === id ? ' on' : '');
+    b.children[2].textContent = s.phase !== 'run' ? '' : cd > 0 ? Math.ceil(cd) + ' s' : A.aim ? 'Tap to aim' : 'Ready';
+    b.children[3].style.height = (cd > 0 && s.phase === 'run' ? Math.min(100, 100 * cd / A.cd) : 0) + '%';
+  });
+  $('#opause').textContent = S.paused ? 'Resume' : 'Pause'; $('#opause').className = S.paused ? 'on' : '';
+  $('#ospeed').textContent = S.speed + 'x';
+  $('#oauto').textContent = 'Autopilot: ' + (s.auto && s.phase === 'run' ? 'on' : 'off'); $('#oauto').className = s.auto && s.phase === 'run' ? 'on' : '';
+  $('#oskip').className = 'ghost' + (s.phase === 'run' ? '' : ' off');
+  $('#oaim').hidden = !S.oui.arm;
+  if (S.oui.arm) $('#oaimtxt').textContent = D.ORBIT_ABIL[S.oui.arm].name + ': tap where';
+  /* the banner: lane fire about to hit the carrier, or something latched on */
+  band = s.phase === 'run' ? s.bands.filter(function (q) { return !q.fired && Math.abs(c.y - q.y) < q.h + 14; })[0] : null;
+  lat = s.phase === 'run' && s.units.some(function (u) { return u.alive && u.latched >= 0; });
+  el = $('#obanner');
+  if (band) { el.textContent = 'Lane fire in ' + Math.max(0, band.warn).toFixed(1) + ' s: steer out of the red'; el.className = 'banner on alarm'; }
+  else if (lat) { el.textContent = 'Boarded: aim flak at the carrier, or press 1 twice'; el.className = 'banner on alarm'; }
+  else el.className = 'banner';
+  songUi();
+}
+function okey(e) {
+  var s = S.o, k = e.key.toLowerCase();
+  if (s.phase !== 'run') { if (k === 'enter') { e.preventDefault(); ACT.odrop(); } return; }
+  if (k === 'w' || k === 'arrowup') { e.preventDefault(); oSteer(s.car.ty - 70); }
+  else if (k === 's' || k === 'arrowdown') { e.preventDefault(); oSteer(s.car.ty + 70); }
+  else if (k.length === 1 && k >= '1' && k <= '5') oAbility(D.ORBIT_ORDER[+k - 1]);
+  else if (k === ' ') { e.preventDefault(); ACT.pause(); }
+  else if (k === 'f') ACT.speed();
+  else if (k === 'a') ACT.oauto();
+  else if (k === 'escape') { S.oui.arm = null; ohud(); }
 }
 
 /* the weather chip: today's weather, or the clear sky a Weather Machine is holding */
@@ -1956,7 +2176,7 @@ function pickSupport(id) {
 }
 
 function objective(b) {
-  if (b.phase === 'deploy') return 'Choose where the pod lands';
+  if (b.phase === 'deploy') return 'Choose where the pod lands' + (b.orbit ? '. ' + b.orbit.name + (b.orbit.scatter ? ': the pods drift up to ' + b.orbit.scatter + ' m off the mark' : ': the pods land on the mark') : '');
   if (b.type === 'endless') {
     var wv = b.waveLive ? 'Wave ' + b.wave + ', ' + b.enemies + ' hostile' + (b.enemies === 1 ? '' : 's') : (b.wave ? 'Wave ' + b.wave + ' beaten. Next in ' : 'First wave in ') + Math.max(0, Math.ceil(b.breakT)) + ' s';
     return wv + (b.spec.rqMul ? '. ' + b.waveRq + ' RQ banked' : '') + (b.survived >= T.endlessMin ? '. Extract when ready' : '. Extraction opens after wave ' + T.endlessMin);
@@ -2337,6 +2557,7 @@ var last = 0;
 function frame(ts) {
   var dt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts;
   if (S.screen === 'battle' && S.b) { tick(dt); R.draw(S.b, S.ui, S.paused ? dt * 0.25 : dt); }
+  else if (S.screen === 'orbit' && S.o) { otick(dt); SV.draw(S.o, S.oui, S.paused ? dt * 0.25 : dt); }
   else { bgDraw(dt, ts / 1000); celeTick(dt); }
   root.requestAnimationFrame(frame);
 }
@@ -2344,7 +2565,7 @@ function frame(ts) {
 function boot() {
   app = $('#app'); toastEl = $('#toast'); bg = $('#bg'); bgx = bg.getContext('2d');
   if (root.claude && typeof root.claude.use === 'function') root.claude.use('downloads').then(function (dl) { S.dl = dl || null; if (!dl && S.screen === 'title') draw(); }, function () { S.dl = null; if (S.screen === 'title') draw(); });
-  try { var st = JSON.parse(store.getItem(SET_KEY) || 'null'); if (st) { S.set.sound = !!st.sound; S.set.music = !!st.music; S.set.speed = st.speed || 1; S.set.auto = !!st.auto; S.set.autodrop = !!st.autodrop; S.set.autopush = !!st.autopush; S.set.song = st.song && THEMES[st.song] ? st.song : null; } } catch (e) {}
+  try { var st = JSON.parse(store.getItem(SET_KEY) || 'null'); if (st) { S.set.sound = !!st.sound; S.set.music = !!st.music; S.set.speed = st.speed || 1; S.set.auto = !!st.auto; S.set.autodrop = !!st.autodrop; S.set.autoorbit = !!st.autoorbit; S.set.autopush = !!st.autopush; S.set.dshort = !!st.dshort; S.set.song = st.song && THEMES[st.song] ? st.song : null; } } catch (e) {}
   /* music may start only after the first tap or key; it goes quiet while the tab is hidden */
   ['pointerdown', 'keydown', 'touchend'].forEach(function (ev) { root.addEventListener(ev, function () { MUS.gest = true; if (S.set.music && (!MUS.I || AC.state !== 'running')) musicSync(); }, true); });
   document.addEventListener('visibilitychange', function () {
@@ -2357,7 +2578,7 @@ function boot() {
     if (!el || el.classList.contains('off')) { if (el) toast(el.textContent.indexOf('RQ') >= 0 ? 'Not enough requisition yet.' : 'Not available.'); return; }
     var f = ACT[el.dataset.act];
     if (f) f(el.dataset, el, e);
-    if (S.screen === 'battle' && el.blur) el.blur();      /* keys belong to the fight, not to the last button pressed */
+    if ((S.screen === 'battle' || S.screen === 'orbit') && el.blur) el.blur();      /* keys belong to the fight, not to the last button pressed */
   });
   app.addEventListener('change', function (e) {
     var f = e.target && e.target.id === 'impfile' && e.target.files ? e.target.files[0] : null;
@@ -2369,7 +2590,7 @@ function boot() {
     rd.onerror = function () { toast('That file could not be read. Nothing was changed.'); };
     rd.readAsText(f);
   });
-  root.addEventListener('resize', function () { if (S.screen === 'battle') R.layout(); });
+  root.addEventListener('resize', function () { if (S.screen === 'battle') R.layout(); else if (S.screen === 'orbit') SV.layout(); });
   /* right click on a call-in button makes it a priority call-in, or takes it off */
   root.document.addEventListener('contextmenu', function (e) {
     var el = e.target && e.target.closest ? e.target.closest('.supb') : null;
@@ -2380,6 +2601,7 @@ function boot() {
   root.addEventListener('keydown', function (e) {
     if (e.target && e.target.id === 'slotname') { if (e.key === 'Enter') { e.preventDefault(); ACT.slotnameok({ n: S.naming }); } else if (e.key === 'Escape') ACT.slotnameno(); return; }
     if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) { e.preventDefault(); songStep(e.key === '[' ? -1 : 1); return; }
+    if (S.screen === 'orbit' && S.o && !S.modal) { if (!e.ctrlKey && !e.metaKey && !e.altKey) okey(e); return; }
     if (S.screen !== 'battle' || !S.b) { if (e.key === 'Escape' && S.modal) { S.modal = null; draw(); } return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var b = S.b, k = e.key.toLowerCase();
@@ -2412,7 +2634,7 @@ SF.dbg = {
   S: S, show: show, soundCheck: soundCheck, musicCheck: musicCheck, MUS: MUS, THEMES: THEMES,
   skirmish: function (cfg) {
     S.G = Game.skirmish(cfg && cfg.seed || 5);
-    Object.assign(S.sk, cfg || {});
+    Object.assign(S.sk, { orbit: 'off' }, cfg || {});
     ACT.skplan();
     if (cfg && cfg.pod) { S.pod = []; S.res = []; cfg.pod.forEach(function (c) { var t = S.G.roster.filter(function (q) { return q.cls === c && S.pod.indexOf(q.id) < 0; })[0]; if (t) S.pod.push(t.id); }); }
     ACT.launch();
@@ -2427,7 +2649,18 @@ SF.dbg = {
     return { phase: b.phase, t: Math.round(b.t), enemies: b.enemies, alive: b.alive0, cp: Math.round(b.cp * 10) / 10 };
   },
   frame: function (dt) { if (S.b) { R.draw(S.b, S.ui, dt || 0.016); hud(true); } },
-  d20: function (n) { if (S.b) S.b.rollQ = [].concat(n); return S.b ? S.b.rollQ : null; }
+  d20: function (n) { if (S.b) S.b.rollQ = [].concat(n); return S.b ? S.b.rollQ : null; },
+  /* the orbital run: a skirmish that flies it; oplay steps it (auto: the autopilot flies) and draws */
+  orbit: function (cfg) { S.G = Game.skirmish(cfg && cfg.seed || 5); Object.assign(S.sk, { orbit: 'on' }, cfg || {}); ACT.skplan(); ACT.launch(); return S.o; },
+  oplay: function (sec, auto) {
+    var s = S.o, n = Math.round(sec / D.ORBIT.step), i;
+    if (!s) return null;
+    if (auto !== undefined) s.auto = !!auto;
+    for (i = 0; i < n && s.phase === 'run'; i++) { Space.step(s, D.ORBIT.step); if (i < n - 12) s.fx.length = 0; }
+    otick(0); SV.draw(s, S.oui, 0.016); ohud();
+    return { phase: s.phase, t: Math.round(s.t), x: Math.round(s.car.x), hull: Math.round(100 * s.car.hp / s.car.max), kills: s.kills, grade: s.res ? s.res.k : Space.grade(s.car.hp / s.car.max).k };
+  },
+  ospawn: function (k, dx, y) { return S.o ? Space.spawn(S.o, k, S.o.car.x + (dx || 300), y === undefined ? S.o.car.y : y) : null; }
 };
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

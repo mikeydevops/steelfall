@@ -186,6 +186,8 @@ Sim.create = function (spec) {
   b.wings.forEach(function (w) { everyone = everyone.concat(w); });
   b.cmd = D.command(everyone);      /* the senior officer in the pods, from Major up */
   b.cp = clamp(b.cp + (b.boon.cp || 0) + (b.cmd ? b.cmd.cp : 0), 0, b.cpMax);
+  b.orbit = spec.orbit || null;      /* the orbital run before this drop (space.js): how the pods go in */
+  if (b.orbit) b.cp = clamp(b.cp + (b.orbit.cp || 0), 0, b.cpMax);
   b.budgetMul = diff.budget * (aid.bombard ? T.bombard : 1) * (1 + T.extraPod * (fev(b, 'podbay', 2) ? D.FIT_NUM.extraPod : 1) * (everyone.length - (spec.squad || []).length));      /* extra pods draw a bigger answer */
   b.energyMul = (env.energy || 1) * (wx.energy || 1);
   b.emods = mods(spec.env, spec.weather, fac.ignore);
@@ -871,8 +873,18 @@ Sim.deploy = function (b, x, y) {
   b.lzs.push({ x: clamp(x, 60, b.W - 60), y: clamp(y, 60, b.H - 60) });
   if (b.lzs.length <= b.wings.length) return false;
   b.phase = 'fight';
-  dropPod(b, b.lzs[0].x, b.lzs[0].y, 'squad', b.squad);
-  for (var k = 0; k < b.wings.length; k++) dropPod(b, b.lzs[k + 1].x, b.lzs[k + 1].y, 'wing', b.wings[k]).dur += 0.45 * (k + 1);
+  var o = b.orbit, k, p;
+  if (o && o.scatter) b.lzs = b.lzs.map(function (z) {      /* each pod drifts on its own, up to the scatter */
+    var a = b.rng() * 6.283, r = o.scatter * (0.4 + 0.6 * b.rng());
+    return { x: clamp(z.x + Math.cos(a) * r, 60, b.W - 60), y: clamp(z.y + Math.sin(a) * r, 60, b.H - 60), mx: z.x, my: z.y };
+  });
+  for (k = 0; k <= b.wings.length; k++) {
+    p = dropPod(b, b.lzs[k].x, b.lzs[k].y, k ? 'wing' : 'squad', k ? b.wings[k - 1] : b.squad);
+    p.dur += 0.45 * k + (o ? o.delay || 0 : 0);
+    p.pi = k;
+    if (o && o.wound && o.wound[k] < 1) p.wound = o.wound[k];
+    if (b.lzs[k].mx !== undefined) { p.mx = b.lzs[k].mx; p.my = b.lzs[k].my; }
+  }
   return true;
 };
 Sim.podsLeft = function (b) { return b.phase === 'deploy' ? b.wings.length + 1 - b.lzs.length : 0; };
@@ -1254,6 +1266,7 @@ function stepPods(b, dt) {
         var u = makeTrooper(b, p.load[p.out], p.x + Math.cos(a) * 24, p.y + Math.sin(a) * 24);
         u.a = a;
         if (p.ready) { u.shield = Math.max(u.shield, 60); u.ab = 0; }      /* Combat ready */
+        if (p.wound) u.hp = Math.max(1, Math.round(u.max * p.wound));      /* a pod hit in orbit */
         var unl = p.kind === 'squad' || p.kind === 'wing', res = p.kind === 'trooper' || p.kind === 'shuttle' || p.kind === 'beam';
         if (unl && fev(b, 'pod5', 1)) u.shield = Math.max(u.shield, D.FIT_NUM.landShield);      /* Crash webbing */
         if ((unl && fev(b, 'pod5', 2)) || (p.kind === 'wing' && fev(b, 'podbay', 1))) u.ab = 0;      /* Quick release, Pathfinder pods */
@@ -1288,12 +1301,14 @@ function landPod(b, p) {
     if (fev(b, 'shock', 2)) u.markT = Math.max(u.markT, D.FIT_NUM.podMark);
   }
   if (fev(b, 'pod5', 2) && (p.kind === 'squad' || p.kind === 'wing')) p.outT *= 0.5;      /* Quick release */
+  if (p.mx !== undefined && Math.hypot(p.x - p.mx, p.y - p.my) > 40) fx(b, { k: 'text', x: p.x, y: p.y - 34, s: Math.round(Math.hypot(p.x - p.mx, p.y - p.my)) + ' M OFF THE MARK', c: '#ffb347' });
   if (p.kind === 'squad') {
     b.landed = true; b.anchor = { x: p.x, y: p.y }; b.landT = b.t;
     if (fev(b, 'pod6', 1)) { var hg = makeTurret(b, p.x + 28, p.y + 10, true, null); hg.life = hg.life0 = hg.lifeMax = D.FIT_NUM.hullLife; hg.call = 'hull'; hg.name = 'Hull gun'; }      /* Hull gun */
     b.stats.lzCamps = b.camps.filter(function (c) { return dist(c, p) < T.aggro + 40; }).length;
     var order = b.camps.map(function (c, i) { return { i: i, d: dist(c, p) }; }).sort(function (x, y) { return x.d - y.d; });
     var first = b.type === 'demolish' ? 22 : b.type === 'hold' ? 8 : T.wakeFirst;
+    if (b.orbit && b.orbit.wake) first = Math.max(3, first + b.orbit.wake);      /* seen coming from orbit, or not seen at all */
     var every = b.type === 'demolish' ? 14 : b.type === 'hold' ? 12 : T.wakeEvery;
     order.forEach(function (o, k) { b.camps[o.i].wakeAt = b.t + first + k * every; });
   }
