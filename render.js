@@ -605,9 +605,10 @@ function drawDrone(g, u) {
 
 /* the Colonial Guard: garrison soldiers in olive with an amber helmet stripe, a dashed amber ring and a chevron over them,
    so they read apart from the squad. The gunner carries a heavy gun, the medic a white cross. */
-var GUARD = '#ffb347';
+var GUARD = '#ffb347', MILITIA = '#9be37a';      /* the Colonial Guard's amber, the local militia's green */
 function drawAlly(g, u) {
   var r = u.r, k = u.key;
+  if (u.call === 'militia') return drawMilitia(g, u);
   g.save(); g.translate(u.x, u.y);
   if (cheering) g.translate(0, -Math.abs(Math.sin(time * 7 + u.id * 1.3)) * 3);
   g.scale(vs, vs);
@@ -622,6 +623,23 @@ function drawAlly(g, u) {
   g.fillStyle = '#6b6a48'; circle(g, 0.5, 0, r * 0.52);
   g.fillStyle = GUARD; g.fillRect(-r * 0.45, -1.1, r * 0.95, 2.2);
   if (k === 'medic') { g.fillStyle = '#ffffff'; g.fillRect(-r * 0.75, -1.2, r * 0.5, 2.4); g.fillRect(-r * 0.62, -r * 0.25, 2.4, r * 0.5); }
+  g.restore();
+}
+
+/* a militia fighter: dust-brown work clothes and a green ring, a long rifle on the hunter, no chevron: not Fleet, not the Guard */
+function drawMilitia(g, u) {
+  var r = u.r, hunt = u.key === 'hunter';
+  g.save(); g.translate(u.x, u.y);
+  if (cheering) g.translate(0, -Math.abs(Math.sin(time * 7 + u.id * 1.3)) * 3);
+  g.scale(vs, vs);
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(2, 3, r, r * 0.8, 0, 0, 6.2832); g.fill();
+  g.strokeStyle = MILITIA; g.globalAlpha = 0.6; g.lineWidth = 1.3; g.setLineDash([2, 3]); ring(g, 0, 0, r + 4.5); g.setLineDash([]); g.globalAlpha = 1;
+  g.fillStyle = MILITIA; circle(g, 0, -r - 10, 2.2);
+  g.rotate(u.a);
+  g.fillStyle = '#1c1a16'; g.fillRect(r * 0.3, r * 0.3, r * (hunt ? 2.1 : 1.4), 2.2);
+  g.fillStyle = '#6e5b40'; g.beginPath(); g.ellipse(0, 0, r * 0.72, r, 0, 0, 6.2832); g.fill();
+  g.fillStyle = '#8a7656'; circle(g, -1, -r * 0.74, r * 0.38); circle(g, -1, r * 0.74, r * 0.38);
+  g.fillStyle = hunt ? '#4f5a3a' : '#a08a62'; circle(g, 0.5, 0, r * 0.5);
   g.restore();
 }
 

@@ -188,6 +188,8 @@ Sim.create = function (spec) {
   b.cp = clamp(b.cp + (b.boon.cp || 0) + (b.cmd ? b.cmd.cp : 0), 0, b.cpMax);
   b.orbit = spec.orbit || null;      /* the orbital run before this drop (space.js): how the pods go in */
   if (b.orbit) b.cp = clamp(b.cp + (b.orbit.cp || 0), 0, b.cpMax);
+  b.fob = spec.fob || null;      /* the company's base on this world (Game.fobSpec): command points at the start, its gun team, scouts, the militia */
+  if (b.fob) b.cp = clamp(b.cp + (b.fob.cp || 0), 0, b.cpMax);
   b.budgetMul = diff.budget * (aid.bombard ? T.bombard : 1) * (1 + T.extraPod * (fev(b, 'podbay', 2) ? D.FIT_NUM.extraPod : 1) * (everyone.length - (spec.squad || []).length));      /* extra pods draw a bigger answer */
   b.energyMul = (env.energy || 1) * (wx.energy || 1);
   b.emods = mods(spec.env, spec.weather, fac.ignore);
@@ -712,12 +714,12 @@ function makeDrone(b, owner, k) {
    nearest awake hostile, and leave when their time is up. Veterans: half again as tough and as long, 30% harder hitting. */
 function makeAlly(b, k, x, y, p) {
   var d = D.ALLIES[k], s = D.SUPPORT.allies, m = (p.mul || 1) * (1 + T.allyTier * (b.tier - 1)), vet = p.e2;
-  var hp = d.hp * m * (vet ? 1.5 : 1), life = s.life * (vet ? 1.5 : 1);
+  var hp = d.hp * m * (vet ? 1.5 : 1), life = (p.life || s.life) * (vet ? 1.5 : 1);
   var u = {
-    id: b.nextId++, side: 0, kind: 'ally', key: k, name: d.name, d: d, call: 'allies',
+    id: b.nextId++, side: 0, kind: 'ally', key: k, name: d.name, d: d, call: p.call || 'allies',
     x: x, y: y, hx: x, hy: y, px: p.x, py: p.y, r: d.r, a: -1.5708, hp: hp, max: hp, armor: d.armor, shield: 0, shieldMax: 0,
     spd: d.spd, range: d.range, dmg: d.dmg * m * (vet ? 1.3 : 1), rate: d.rate, dtype: d.dtype, aoe: 0, acc: d.acc, melee: false,
-    heal: d.heal ? d.heal * m : 0, healR: d.healR || 0, leash: s.leash, prio: 1, cost: 0,
+    heal: d.heal ? d.heal * m : 0, healR: d.healR || 0, leash: p.leash || s.leash, prio: 1, cost: 0,
     cd: 0.4 + b.rng() * 0.6, alive: true, stun: 0, slowT: 0, markT: 0, tauntT: 0, burnT: 0, burn: 0, buffT: 0, hitT: -99, life: life, lifeMax: life
   };
   b.units.push(u);
@@ -731,6 +733,17 @@ function landAllies(b, p) {
   }
   fx(b, { k: 'text', x: p.x, y: p.y - 34, s: 'COLONIAL GUARD', c: '#ffb347' });
 }
+/* the local militia, from a world whose people are Allied with the company's base there: they come in with the squad,
+   hold the landing zone (D.FOB.militiaLeash) and go home when their time is up. Their kills count as 'militia' */
+function landMilitia(b, p) {
+  var team = D.MILITIA_TEAM, n = team.length;
+  for (var i = 0; i < n; i++) {
+    var a = i / n * 6.283 + 1.2;
+    makeAlly(b, team[i], clamp(p.x + Math.cos(a) * 52, 14, b.W - 14), clamp(p.y + Math.sin(a) * 52, 14, b.H - 14), { x: p.x, y: p.y, call: 'militia', life: D.FOB.militiaLife, leash: D.FOB.militiaLeash });
+  }
+  fx(b, { k: 'text', x: p.x, y: p.y + 44, s: 'LOCAL MILITIA', c: '#9be37a' });
+}
+Sim.landMilitia = landMilitia;
 Sim.makeAlly = makeAlly;
 function allyAI(b, u, dt) {
   u.moving = false; u.healTgt = null;
@@ -918,7 +931,7 @@ function kill(b, u, src) {
     rattle(b, u);
     fx(b, { k: 'down', x: u.x, y: u.y, name: u.name });
   } else if (u.kind === 'ally') {
-    fx(b, { k: 'text', x: u.x, y: u.y - 16, s: 'GUARD DOWN', c: '#ffb347' });
+    fx(b, { k: 'text', x: u.x, y: u.y - 16, s: u.call === 'militia' ? 'MILITIA DOWN' : 'GUARD DOWN', c: u.call === 'militia' ? '#9be37a' : '#ffb347' });
     fx(b, { k: 'boom', x: u.x, y: u.y, r: 10, c: 'kinetic' });
   } else {
     fx(b, { k: 'boom', x: u.x, y: u.y, r: 22, c: 'explosive' });
@@ -1396,8 +1409,14 @@ function landPod(b, p) {
     var order = b.camps.map(function (c, i) { return { i: i, d: dist(c, p) }; }).sort(function (x, y) { return x.d - y.d; });
     var first = b.type === 'demolish' ? 22 : b.type === 'hold' ? 8 : T.wakeFirst;
     if (b.orbit && b.orbit.wake) first = Math.max(3, first + b.orbit.wake);      /* seen coming from orbit, or not seen at all */
+    if (b.fob && b.fob.wake) first += b.fob.wake;      /* local scouts lead the squad in past the sentries */
     var every = b.type === 'demolish' ? 14 : b.type === 'hold' ? 12 : T.wakeEvery;
     order.forEach(function (o, k) { b.camps[o.i].wakeAt = b.t + first + k * every; });
+    if (b.fob && b.fob.gun) {      /* a Stronghold's gun team sets up a sentry gun beside the pod, as strong as the tier */
+      var bg = makeTurret(b, p.x - 30, p.y + 12, true, null), gm = 1 + T.allyTier * (b.tier - 1);
+      bg.life = bg.life0 = bg.lifeMax = D.FOB.gunLife; bg.call = 'fob'; bg.name = 'Base gun'; bg.hp = bg.max = bg.max * gm; bg.dmg *= gm;
+    }
+    if (b.fob && b.fob.militia) landMilitia(b, p);
   }
   if (p.kind === 'sentry') {
     var tu = makeTurret(b, p.x, p.y, true, null); p.turret = true; tu.call = p.call;

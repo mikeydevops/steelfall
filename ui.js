@@ -773,6 +773,62 @@ function evoLine(G, w) {
     (ad ? ' <b class="warn">Adapted to ' + dtName(ad.t).toLowerCase() + ':</b> ' + Math.round(ad.cut * 100) + '% less ' + dtName(ad.t).toLowerCase() + ' damage until another type takes the lead.' : '') + '</p>';
 }
 function dtName(k) { return D.DTYPE_NAME[k] || k; }
+
+/* ---- forward operating bases on the Sector screen ---- */
+/* the base on the selected world: build or raise it, what it pays and brings, and the world's people */
+function fobBox(G, wi, locked) {
+  if (G.skirmish) return '';
+  var w = D.WORLDS[wi], f = Game.fobInfo(G, wi), lv = Game.fobLvl(G, wi), nx = D.FOB.levels[lv], loc = w.locals;
+  if (locked && !f) return '';
+  var h = '<div class="fob"><h3>Forward operating base' + (f ? ': ' + f.name : '') + '</h3>';
+  if (f) {
+    var b = G.fob[wi], n = Game.fobCount(G);
+    h += '<p>' + esc(f.text) + ' It pays <b>' + Game.fobPay(G, wi) + ' RQ a day</b>' + (Game.fobPay(G, wi) > f.rq ? ', with trade,' : '') + ' and has paid ' + (b.paid || 0) + ' RQ since day ' + b.day + '. ' +
+      'Drops on ' + w.name + ' start with <b>' + f.cp + ' more command points</b>' + (G.fobFly ? '; the orbital run is set to be flown anyway (the briefing switches it).' : ' and launch from here, with no orbital run.') +
+      (n > 1 ? ' All ' + n + ' bases pay ' + Game.fobIncome(G) + ' RQ a day.' : '') + '</p>';
+  } else h += '<p>None yet. A base pays requisition every day, gives every drop on ' + w.name + ' more command points at the start, and launches those drops from the ground, so no orbital run is needed. ' +
+    (loc ? 'It also lets the company win over ' + esc(loc.who) + '.' : 'Nobody is left on ' + w.name + ' to win over.') + '</p>';
+  if (nx) {
+    var why = Game.fobWhy(G, wi), cost = Game.fobCost(G, wi);
+    h += '<div class="fobrow"><button data-act="fob" data-i="' + wi + '"' + (why ? ' class="off"' : '') + ' title="' + esc(nx.text) + '">' + (lv ? 'Raise it to a ' : 'Build an ') + nx.name + ', ' + cost + ' RQ</button>' +
+      '<span>' + (why && why !== 'Not enough requisition' ? '<b class="warn">' + esc(why) + '.</b> ' : '') + nx.name + ': ' + nx.rq + ' RQ a day, ' + nx.cp + ' more command points' + (nx.heal ? ', a field hospital (the wounded heal a day sooner)' : '') + (nx.gun ? ', a gun team with a sentry gun where the squad lands' : '') + '.' + (Game.fobCount(G) - (lv ? 1 : 0) > 0 ? ' Every other base standing adds ' + Math.round(D.FOB.grow * 100) + '% to the cost.' : '') + '</span></div>';
+  }
+  if (loc) {
+    h += '<div class="locals"><p><b>' + esc(loc.name) + '.</b> ' + esc(loc.text) + '</p>';
+    if (f) {
+      var g = Game.goodOf(G, wi), ti = Game.goodTier(G, wi), nq = D.FOB.tiers[ti + 1], aw = Game.fobAidWhy(G, wi);
+      h += '<div class="gbar" title="Goodwill ' + g + ' of ' + D.FOB.max + '"><i style="width:' + Math.round(g / D.FOB.max * 100) + '%"></i>' +
+        D.FOB.tiers.slice(1).map(function (q) { return '<s style="left:' + Math.round(q.at / D.FOB.max * 100) + '%" class="' + (g >= q.at ? 'got' : '') + '"><em>' + q.name + '</em></s>'; }).join('') + '</div>' +
+        '<p>Goodwill <b>' + g + '</b> of ' + D.FOB.max + ': <b class="gt' + ti + '">' + D.FOB.tiers[ti].name + '</b>. ' +
+        D.FOB.tiers.slice(1, ti + 1).map(function (q, i) { return esc(Game.goodPerk(wi, i + 1)); }).join(' ') + (ti ? ' ' : esc(Game.goodPerk(wi, 0)) + ' ') +
+        (nq ? '<span class="dim">' + nq.name + ' at ' + nq.at + '. ' + esc(Game.goodPerk(wi, ti + 1)) + '</span>' : '') + '</p>' +
+        '<p class="dim">It grows ' + f.good + ' a day with the ' + f.name + ', ' + D.FOB.win + ' for every won drop on ' + w.name + ' and ' + D.FOB.freed + ' more when the world is freed; a lost drop here costs ' + D.FOB.loss + '.</p>' +
+        '<div class="fobrow"><button data-act="fobaid" data-i="' + wi + '" class="ghost' + (aw ? ' off' : '') + '">Send aid, ' + D.FOB.aidCost + ' RQ</button><span>' + (aw && aw !== 'Not enough requisition' ? esc(aw) + '. ' : '') + 'Food, medicine and engineers: +' + D.FOB.aidGood + ' goodwill, once a day.</span></div>';
+    } else h += '<p class="dim">Build a base here to start winning them over: as they warm to the company they trade, scout, volunteer and in the end fight beside the squad.</p>';
+    h += '</div>';
+  }
+  return h + '</div>';
+}
+/* the base in the briefing: how the drop goes in and what the base brings */
+function fobBrief(G, z) {
+  var s = Game.fobSpec(G, z);
+  if (!s) return '';
+  var f = Game.fobInfo(G, s.wi);
+  return '<div class="irow"><b class="good">Base</b><span>' + (s.launch ? 'The drop launches from the ' + s.base + ' on ' + s.world + ': no orbital run. ' : Game.hostileGround(G, z) && G.fobFly ? 'The carrier flies the orbital run first, though a base stands here. ' : '') +
+    'The ' + s.base + ' gives ' + s.cp + ' more command points at the start' + (s.gun ? ', and its gun team sets up a sentry gun beside the pod' : '') + '.' + (f.heal ? ' Field hospital: the wounded heal a day sooner.' : '') +
+    (s.wake ? ' Local scouts: the camps wake ' + s.wake + ' seconds later.' : '') + (s.militia ? ' ' + D.MILITIA_TEAM.length + ' militia fighters land with the squad and hold the landing zone for ' + D.FOB.militiaLife + ' seconds.' : '') + '</span></div>';
+}
+/* the base in the debrief: how the drop went in, the locals, and what the bases paid today */
+function fobLine(r) {
+  var s = '', u = r.fobUsed, gd = r.good, fd = r.fob;
+  if (u && u.launch) s += 'Launched from the ' + esc(u.base) + ' on ' + esc(u.world) + '. ';
+  if (u && u.militia) s += 'The local militia fought beside the squad. ';
+  if (gd) s += esc(D.WORLDS[gd.wi].locals.name) + ': ' + (gd.n > 0 ? '+' : '') + gd.n + ' goodwill for the drop, ' + Game.goodOf(S.G, gd.wi) + ' of ' + D.FOB.max + ' after the day' +
+    (gd.tier > gd.was ? '. <b class="good">' + D.FOB.tiers[gd.tier].name + ' now.</b> ' + esc(Game.goodPerk(gd.wi, gd.tier)) : gd.tier < gd.was ? ', <b class="warn">down to ' + D.FOB.tiers[gd.tier].name + '</b>.' : '.') + ' ';
+  if (fd) s += (fd.n > 1 ? 'The ' + fd.n + ' bases paid ' : 'The base paid ') + '<b>+' + fd.rq + ' RQ</b> today.' + fobUps(fd);
+  return s ? '<p class="fobline">' + s + '</p>' : '';
+}
+function fobUps(fd) { return fd.ups.map(function (m) { return ' ' + esc(D.WORLDS[m.wi].locals.name) + ' are ' + D.FOB.tiers[m.tier].name + ' now.'; }).join(''); }
 /* the logs recovered from this world's zones, and what came after it was freed */
 function logsBox(G, w) {
   var logs = G.logs || {}, got = w.zones.filter(function (z) { return logs[z.id]; }), last = w.zones[w.zones.length - 1];
@@ -796,7 +852,8 @@ function sectorTab() {
     var locked = wi > G.world, n = Game.clearedIn(G, wi);
     h += '<button class="world' + (wi === S.world ? ' on' : '') + (locked ? ' locked' : '') + '" data-act="world" data-i="' + wi + '" style="--hue:' + w.hue + '">' +
       '<span class="planet"></span><span class="wn">' + w.name + '</span><span class="wf">' + D.FACTIONS[w.faction].short + '</span>' +
-      '<span class="wp">' + (locked ? 'Locked' : n + ' of ' + w.zones.length + ' cleared') + '</span></button>';
+      '<span class="wp">' + (locked ? 'Locked' : n + ' of ' + w.zones.length + ' cleared') + '</span>' +
+      (Game.fobOf(G, wi) ? '<span class="wfob" title="' + Game.fobPay(G, wi) + ' RQ a day">' + D.FOB.levels[Game.fobLvl(G, wi) - 1].name + (w.locals ? ', ' + D.FOB.tiers[Game.goodTier(G, wi)].name.toLowerCase() : '') + '</span>' : '') + '</button>';
   });
   h += '</div>';
   var w = D.WORLDS[S.world], fac = D.FACTIONS[w.faction], locked = S.world > G.world;
@@ -805,7 +862,7 @@ function sectorTab() {
     'Two signals past the sector edge have been traced: the Overgrowth on Thornfall and the Ashen Legion on Cinderhold. <b>' + esc(G.opened) + '</b> is in reach; the next tour opens again when Cinderhold is free.' :
     'The record taken from the Eidolon names four worlds past Glasmere, closer to the First Rift. <b>' + esc(G.opened) + '</b> is in reach; the next tour opens again when ' + D.WORLDS[D.WORLDS.length - 1].name + ' is free.') + '</div>';
   h += '<div class="worldinfo"><h2>' + w.name + '</h2><p>' + w.text + '</p>' + (locked ? '<p class="dim">Reach ' + w.name + ' to learn its story.</p>' : '<p class="story">' + w.story + '</p>') +
-    '<p><b style="color:' + fac.color + '">' + fac.name + '.</b> ' + fac.text + ' ' + fac.tips + '</p>' + (locked ? '' : evoLine(G, w)) + '</div>';
+    '<p><b style="color:' + fac.color + '">' + fac.name + '.</b> ' + fac.text + ' ' + fac.tips + '</p>' + (locked ? '' : evoLine(G, w)) + fobBox(G, S.world, locked) + '</div>';
   h += '<div class="zones">';
   w.zones.forEach(function (z, zi) {
     var st = locked ? 'locked' : Game.zoneState(G, S.world, zi);
@@ -1273,7 +1330,7 @@ function barracksTab() {
   });
   h += '</div><h2>Requisition <small>new faces every day</small></h2><div class="grid">';
   G.pool.forEach(function (t, i) {
-    h += tcard(t, '<div class="trs">' + D.CLASSES[t.cls].text + '</div><div class="tra">' + pvBtn('cls', t.cls, ' data-ri="' + i + '"') + '<button data-act="recruit" data-i="' + i + '"' + (G.rq < t.price ? ' class="off"' : '') + '>Requisition, ' + t.price + ' RQ</button></div>');
+    h += tcard(t, (t.local ? '<div class="trs vol">A volunteer from ' + esc(t.local) + ', at ' + Math.round(D.FOB.volunteer * 100) + '% of the price.</div>' : '') + '<div class="trs">' + D.CLASSES[t.cls].text + '</div><div class="tra">' + pvBtn('cls', t.cls, ' data-ri="' + i + '"') + '<button data-act="recruit" data-i="' + i + '"' + (G.rq < t.price ? ' class="off"' : '') + '>Requisition, ' + t.price + ' RQ</button></div>');
   });
   if (!G.pool.length) h += '<p class="dim">Nobody left on the list today.</p>';
   h += '</div>';
@@ -1464,6 +1521,7 @@ VIEW.brief = function () {
     (Game.adaptOf(G, fk) ? '<div class="irow"><b class="warn">Adapted</b><span>The ' + fac.short + ' have adapted to ' + dtName(Game.adaptOf(G, fk).t).toLowerCase() + ' damage: it does ' + Math.round(Game.adaptOf(G, fk).cut * 100) + '% less to them. It wears off as another type takes the lead.</span></div>' : '') +
     '<div class="irow"><b>Expect</b><span>' + foes.join(', ') + (z.type === 'boss' ? ', and the ' + fac.units[fac.boss].name : z.type === 'endless' ? ', stronger kinds every third wave, and the ' + fac.units[fac.boss].name + ' every fifth' : '') + '.</span></div>' +
     (orbitDueNow() ? '<div class="irow"><b>Orbit</b><span>Hostile ground: the carrier runs the ' + esc(D.ORBIT_FAC[fk].name) + ' picket before the drop. ' + esc(D.ORBIT_FAC[fk].text) + ' How whole the carrier comes through sets how the pods go in.' + (S.set.autoorbit ? ' Auto orbit is on: the crew flies it unless you take the helm.' : '') + '</span></div>' : '') +
+    fobBrief(G, z) +
     (G.skirmish ? '' : '<div class="irow"><b>Reward</b><span>' + (z.type === 'endless' ? Game.reward(G, z) + ' RQ banked for every wave beaten, more from every third wave as the tier rises. The squad keeps it even if overrun.' + (Game.endlessBest(G, z) ? ' Best here: ' + count(Game.endlessBest(G, z), 'wave') + '.' : '') : (Game.isReplay(G, z) ? Game.replayPay(G, z) + ' RQ, half of a first clear, plus 15% if nobody goes down. Cleared before: the troopers earn full experience, and threat, the losing streak and the zones stay as they are.' : Game.reward(G, z) + ' RQ, plus 15% if nobody goes down.')) + '</span></div>') +
     (G.boon && Game.boonText(G.boon) ? '<div class="irow"><b>Edge</b><span>' + Game.boonText(G.boon) + ', from the ship, this drop only.</span></div>' : '') +
     (G.skirmish || z.type === 'endless' ? '' : '<div class="irow"><b>Stuck?</b><span><button data-act="waysbrief" class="sm">Ways to win this zone</button></span></div>') +
@@ -1487,7 +1545,7 @@ VIEW.brief = function () {
       '<div class="tra"><button data-act="topod" data-id="' + t.id + '" class="sm' + (inPod ? ' on' : '') + '">Pod</button><button data-act="tores" data-id="' + t.id + '" class="sm' + (inRes ? ' on' : '') + '">Reserve</button>' + sheetBtn(t).replace('Character sheet', 'Sheet') + '</div>';
     h += tcard(t, '<div class="tags">' + tags + bondTags(G, t) + '</div>' + act, inPod ? 'inpod' : inRes ? 'inres' : '');
   });
-  h += '</div></section></main><footer class="launch"><span>' + (seats ? podT.length + (used > 1 ? ' in ' + used + ' pods, ' : ' in the pod, ') + S.res.length + ' in reserve, ' + G.slots.length + ' call-ins' : 'Put at least one trooper in the pod') + '</span>' + (orbitDueNow() ? '<button data-act="autoorbit" class="ghost" title="On: the crew flies the orbital run, and you can take the helm at any time. Off: you fly it.">Auto orbit: ' + (S.set.autoorbit ? 'on' : 'off') + '</button>' : '') + '<button data-act="autodrop" class="ghost" title="On: every pod lands on a suggested landing zone the moment the battle opens, with the last formation. Off: you pick each zone.">Auto drop: ' + (S.set.autodrop ? 'on' : 'off') + '</button><button data-act="autopush" class="ghost" title="On: a cleared zone pushes into new ground without asking, and a dead boss with hostiles left means clearing the field first. Off: you choose each time.">Auto push: ' + (S.set.autopush ? 'on' : 'off') + '</button><button data-act="launch" class="big' + (seats ? '' : ' off') + '">Launch the pod' + (used > 1 ? 's' : '') + '</button></footer>';
+  h += '</div></section></main><footer class="launch"><span>' + (seats ? podT.length + (used > 1 ? ' in ' + used + ' pods, ' : ' in the pod, ') + S.res.length + ' in reserve, ' + G.slots.length + ' call-ins' : 'Put at least one trooper in the pod') + '</span>' + (!G.skirmish && Game.hostileGround(G, z) && Game.fobOf(G, Game.worldOf(z)) ? '<button data-act="fobfly" class="ghost" title="Launch from the base: no orbital run. Fly it: the carrier runs the picket first, for the capital ship\'s pay.">From the base: ' + (G.fobFly ? 'fly the orbital run' : 'no orbital run') + '</button>' : '') + (orbitDueNow() ? '<button data-act="autoorbit" class="ghost" title="On: the crew flies the orbital run, and you can take the helm at any time. Off: you fly it.">Auto orbit: ' + (S.set.autoorbit ? 'on' : 'off') + '</button>' : '') + '<button data-act="autodrop" class="ghost" title="On: every pod lands on a suggested landing zone the moment the battle opens, with the last formation. Off: you pick each zone.">Auto drop: ' + (S.set.autodrop ? 'on' : 'off') + '</button><button data-act="autopush" class="ghost" title="On: a cleared zone pushes into new ground without asking, and a dead boss with hostiles left means clearing the field first. Off: you choose each time.">Auto push: ' + (S.set.autopush ? 'on' : 'off') + '</button><button data-act="launch" class="big' + (seats ? '' : ' off') + '">Launch the pod' + (used > 1 ? 's' : '') + '</button></footer>';
   return h;
 };
 
@@ -1539,7 +1597,7 @@ VIEW.debrief = function () {
   });
   h += '</div>';
   if (r.say && r.say.length) h += '<div class="says">' + r.say.map(function (q) { return '<p>' + chip(q.cls) + ' <b>' + esc(q.name) + '</b> <span class="quote">' + esc(q.text) + '</span></p>'; }).join('') + '</div>';
-  h += '<div class="dfoot">' + orbitLine(r);
+  h += '<div class="dfoot">' + orbitLine(r) + fobLine(r);
   if (!G.skirmish) {
     if (r.endless) h += '<p><b>+' + r.rq + ' RQ</b> banked from ' + count(r.waves, 'wave') + ' beaten' + (won ? '' : ', all of it kept though the squad was overrun') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '. Threat and the zones are as they were.</p>';
     else if (won) h += '<p><b>+' + r.rq + ' RQ</b>' + (r.replay ? ', half pay for a zone cleared before,' : '') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '.' + (r.clearRq ? ' <b>+' + r.clearRq + ' RQ</b> for clearing the field after the target fell.' : '') + (r.groundRq ? ' <b>+' + r.groundRq + ' RQ</b> for new ground taken' + (r.groundClear > 1 ? ', ' + r.groundClear + ' stretches of it' : '') + '.' : '') + (r.grown > (r.groundClear || 0) ? ' The last stretch of new ground still had hostiles on it, so it paid nothing more.' : '') + (r.megaRq ? ' <b>+' + r.megaRq + ' RQ</b> for bringing down ' + (r.megaKills === 1 ? esc((r.megaDown || [])[0] || 'a Mega') : r.megaKills + ' Megas') + '.' : '') + ((r.megas || 0) > (r.megaKills || 0) ? ' ' + (r.megas - (r.megaKills || 0) === 1 ? 'A Mega' : (r.megas - (r.megaKills || 0)) + ' Megas') + ' still stood at the end and paid nothing.' : '') + (r.orbitRq ? ' <b>+' + r.orbitRq + ' RQ</b> for the ' + esc(r.orbit && r.orbit.capName || 'capital ship') + ' destroyed in orbit.' : '') + (r.replay ? ' Full experience. Threat, the losing streak and the zones are as they were.' : '') + '</p>';
@@ -1600,7 +1658,7 @@ function debriefShort(r, G, won, title, again, big) {
     return '<tr class="st-' + l.status + '"><td>' + chip(l.cls) + ' ' + esc(Game.rankOf(l) + ' ' + l.name) + (l.lvlUp ? ' <span class="tag good">Promoted</span>' : l.lvls ? ' <span class="tag good">Level ' + l.lvl + '</span>' : '') + (l.mvp ? ' <span class="tag gold">Honors</span>' : '') + '</td>' +
       '<td>' + num(l.kills || 0) + '</td><td>' + num(l.dealt || 0) + '</td><td>' + num(l.healed || 0) + (l.revived ? ' <small>+' + l.revived + ' revived</small>' : '') + '</td><td>' + (dead ? '' : '+' + num(l.xp || 0)) + '</td><td>' + st + '</td></tr>';
   }).join('') + '<tr class="tot"><td>Squad</td><td>' + num(tk) + '</td><td>' + num(td) + '</td><td>' + num(th) + '</td><td>+' + num(tx) + '</td><td>' + fit + ' of ' + r.lines.length + ' fit for duty</td></tr></table></div>';
-  h += '<div class="dfoot">' + orbitLine(r);
+  h += '<div class="dfoot">' + orbitLine(r) + fobLine(r);
   if (!G.skirmish) {
     if (won || r.endless) h += '<p><b>+' + num(pay) + ' RQ</b> in all' + (r.replay ? ', half pay for a zone cleared before' : '') + '.</p>';
     else if (r.replay) h += '<p>Cleared before: no pay, and threat is as it was.</p>';
@@ -1655,6 +1713,11 @@ var HOW = '<h2>How to play</h2>' +
   'The hull left at the drop window sets how the pods go in: ' + D.ORBIT_GRADES.map(function (g) { return g.name + (g.at ? ' (' + Math.round(g.at * 100) + '% or more)' : '') + ': ' + (g.scatter ? 'up to ' + g.scatter + ' m off the mark and ' + g.delay + ' s late' : 'on the mark') + (g.cp ? ', ' + (g.cp > 0 ? '+' : '') + g.cp + ' CP' : '') + (g.wake ? ', the camps wake ' + Math.abs(g.wake) + ' s ' + (g.wake > 0 ? 'later' : 'sooner') : ''); }).join('; ') + '. ' +
   'A pod hit in orbit sends its troopers down hurt; a carrier destroyed dumps every pod early. Destroy the capital ship for ' + D.ORBIT.capCp + ' more command points and ' + Math.round(D.ORBIT.capPay * 100) + '% more pay on a win. ' +
   'Autopilot (A) lets the crew fly until you steer, Skip lets them fly the rest at once, and Auto orbit, on the title screen or in the briefing, starts every run on Autopilot. A skirmish can leave the run out.</p>' +
+  '<p><b>25. Forward operating bases.</b> Take a zone on a world and its panel on the Sector screen can build a base there, one a world, kept from tour to tour: ' +
+  D.FOB.levels.map(function (l, i) { return (i ? 'a ' : 'an ') + l.name + ' (' + l.cost + ' RQ, pays ' + l.rq + ' RQ a day, ' + l.cp + ' more command points' + (l.heal && !(D.FOB.levels[i - 1] || {}).heal ? ', a field hospital: the wounded from drops there heal a day sooner' : '') + (l.gun ? ', a gun team that sets up a sentry gun where the squad lands' : '') + ')'; }).join(', then ') + '. ' +
+  'Every other base standing makes a build or an upgrade cost ' + Math.round(D.FOB.grow * 100) + '% more. A base pays every day, waiting included, and every drop into hostile ground on its world launches from it, so no orbital run is needed; the briefing can set drops from a base to fly the orbital run anyway, for the capital ship\'s pay. ' +
+  'Five worlds still have people: ' + D.WORLDS.filter(function (w) { return w.locals; }).map(function (w) { return w.locals.who + ' on ' + w.name; }).join(', ').replace(/, ([^,]*)$/, ', and $1') + '. A base there wins their goodwill, 0 to ' + D.FOB.max + ': a little every day, more from a bigger base, ' + D.FOB.win + ' for a won drop on their world and ' + D.FOB.freed + ' more when it is freed; Send aid (' + D.FOB.aidCost + ' RQ, once a day) adds ' + D.FOB.aidGood + ', and a lost drop there costs ' + D.FOB.loss + '. ' +
+  D.FOB.tiers.slice(1).map(function (q, i) { return q.name + ' at ' + q.at + '. ' + Game.goodPerk(0, i + 1).replace(/Verdance/g, 'their world').replace(/the hill farmers/g, 'the locals'); }).join(' ') + '</p>' +
   '<p><b>Music and songs.</b> Music is off until you switch it on. With it on, the sector has its theme and every world its own, and a fight that heats up brings in a pulse. ' +
   'Songs, on the title screen, in the top bar of every screen and in the drop\'s top bar, lists every theme: press one to play it on every screen (that switches Music on), step through them with Previous and Next or the [ and ] keys, or choose Follow the world to let each world play its own again.</p>' +
   '<p><b>Saves.</b> The title screen has four save slots. A slot can be named, copied into an empty slot, written to a file, and read back in from that file. A file that is not a Steelfall campaign changes nothing.</p>' +
@@ -1787,7 +1850,7 @@ var ACT = {
   wait: function () {
     var a = Game.wait(S.G), xc = a.trained.filter(function (x) { return /^cross-trained/.test(x.text); }), dr = a.trained.filter(function (x) { return /^drilled/.test(x.text); });
     saveGame();
-    toast('Day ' + S.G.day + '. The weather has turned.' + (dr.length ? ' ' + count(dr.length, 'trooper') + ' drilled.' : '') + (xc.length ? ' ' + xc.map(function (x) { return x.name + ' ' + x.text; }).join('. ') + '.' : '') +
+    toast('Day ' + S.G.day + '. The weather has turned.' + (a.fob ? ' ' + (a.fob.n > 1 ? 'The ' + a.fob.n + ' bases' : 'The base') + ' paid ' + a.fob.rq + ' RQ.' + fobUps(a.fob) : '') + (dr.length ? ' ' + count(dr.length, 'trooper') + ' drilled.' : '') + (xc.length ? ' ' + xc.map(function (x) { return x.name + ' ' + x.text; }).join('. ') + '.' : '') +
       (a.hired.length ? ' Auto hire: ' + a.hired.join(', ') + '.' : '') + (a.equipped.length ? ' Auto equip: ' + count(a.equipped.length, 'trooper') + ' equipped.' : '') + (a.augmented.length ? ' Auto augment: ' + count(a.augmented.length, 'trooper') + ' fitted.' : '') +
       (a.bought && a.bought.length ? ' Auto purchase: ' + count(a.bought.length, 'upgrade') + ' bought.' : '') + (a.promoted.length ? ' Auto promote: ' + a.promoted.map(function (x) { return x.name + ', ' + x.text; }).join('; ') + '.' : '') + (a.upgraded.length ? ' Auto upgrade: ' + count(a.upgraded.length, 'trooper') + ' upgraded.' : ''));
     draw();
@@ -1828,6 +1891,23 @@ var ACT = {
     draw();
   },
   diff: function (d) { Game.setDiff(S.G, d.v); saveGame(); toast('Difficulty: ' + D.DIFF[S.G.diff].name + '.'); draw(); },
+  fob: function (d) {
+    var G = S.G, wi = +d.i, lv = Game.fobLvl(G, wi), e = Game.fobBuild(G, wi), w = D.WORLDS[wi];
+    if (e) toast(e + '.');
+    else { toast(lv ? 'The base on ' + w.name + ' is a ' + D.FOB.levels[lv].name + ' now.' : 'An ' + D.FOB.levels[0].name + ' stands on ' + w.name + ' now. Drops there launch from it' + (w.locals ? ', and ' + w.locals.who + ' are watching.' : '.')); saveGame(); }
+    draw();
+  },
+  fobaid: function (d) {
+    var G = S.G, wi = +d.i, g0 = Game.goodOf(G, wi), t0 = Game.goodTier(G, wi), e = Game.fobAid(G, wi);
+    if (e) toast(e + '.');
+    else { var ti = Game.goodTier(G, wi); toast('Aid went out to ' + D.WORLDS[wi].locals.who + ': goodwill ' + g0 + ' to ' + Game.goodOf(G, wi) + '.' + (ti > t0 ? ' They are ' + D.FOB.tiers[ti].name + ' now. ' + Game.goodPerk(wi, ti) : '')); saveGame(); }
+    draw();
+  },
+  fobfly: function () {
+    S.G.fobFly = !S.G.fobFly;
+    toast(S.G.fobFly ? 'Drops from a base fly the orbital run first, for the capital ship\'s pay.' : 'Drops on a world with a base launch from it: no orbital run.');
+    saveGame(); draw();
+  },
   calm: function () { var e = Game.calm(S.G); if (e) toast(e); else toast('Threat is down to ' + S.G.threat + '.'); saveGame(); draw(); },
   evwho: function (d) { S.evWho = S.evWho || {}; S.evWho[d.key] = +d.id; draw(); },
   decide: function (d) { var e = Game.decide(S.G, +d.i, +d.id); if (e) toast(e + '.'); saveGame(); draw(); },

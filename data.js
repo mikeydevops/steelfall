@@ -800,9 +800,39 @@ D.TURRETS = {
 D.ALLIES = {
   guard:  { name: 'Guard Rifleman', hp: 90, armor: 'light', spd: 85, range: 240, dmg: 9, rate: 1.4, dtype: 'kinetic', r: 8, acc: 0.8 },
   gunner: { name: 'Guard Gunner', hp: 130, armor: 'armored', spd: 70, range: 230, dmg: 5, rate: 5, dtype: 'kinetic', r: 9, acc: 0.7, slowHit: 1 },
-  medic:  { name: 'Guard Medic', hp: 90, armor: 'light', spd: 90, range: 200, dmg: 6, rate: 1, dtype: 'kinetic', r: 8, acc: 0.8, heal: 14, healR: 150 }
+  medic:  { name: 'Guard Medic', hp: 90, armor: 'light', spd: 90, range: 200, dmg: 6, rate: 1, dtype: 'kinetic', r: 8, acc: 0.8, heal: 14, healR: 150 },
+  /* the local militia: people of a world Allied with the company's base there (D.FOB). They come down with the squad */
+  militia: { name: 'Militia Rifle', hp: 80, armor: 'light', spd: 90, range: 250, dmg: 8, rate: 1.3, dtype: 'kinetic', r: 8, acc: 0.75 },
+  hunter:  { name: 'Militia Hunter', hp: 65, armor: 'light', spd: 95, range: 330, dmg: 22, rate: 0.5, dtype: 'kinetic', r: 8, acc: 0.9 }
 };
 D.ALLY_TEAM = ['guard', 'guard', 'gunner'];
+D.MILITIA_TEAM = ['militia', 'militia', 'hunter'];
+/* forward operating bases: one a world, built with requisition once a zone there is taken, and kept from tour to tour.
+   A base pays requisition every day, gives every drop on its world command points at the start, and launches those drops
+   from the ground, so no orbital run is needed. heal: the wounded from drops on the world heal a day sooner. gun: a gun
+   team sets up a sentry gun where the squad lands. Where the world still has people (D.WORLDS locals), the base wins
+   goodwill with them a little every day (good), and goodwill opens the tiers below */
+D.FOB = {
+  levels: [
+    { name: 'Outpost', cost: 350, rq: 20, cp: 2, good: 1, text: 'A landing pad, a comms mast and a squad of Fleet engineers. Drops on this world launch from here.' },
+    { name: 'Firebase', cost: 600, rq: 35, cp: 3, good: 2, heal: 1, text: 'Gun pits, a fuel farm and a field hospital: the wounded from drops on this world heal a day sooner.' },
+    { name: 'Stronghold', cost: 1000, rq: 55, cp: 4, good: 3, heal: 1, gun: 1, text: 'Walls, a vehicle park and a gun team that sets up a sentry gun wherever the squad lands on this world.' }
+  ],
+  grow: 0.25,                         /* every other base standing makes a build or an upgrade cost 25% more */
+  max: 100, win: 4, freed: 15, loss: 6, /* goodwill: the most, a won drop on the world, the world freed, a lost drop */
+  aidCost: 40, aidGood: 8,            /* Send aid: requisition, goodwill, once a day a world */
+  trade: 0.5,                         /* Friendly: the base pays half again as much */
+  wake: 8,                            /* Trusted: local scouts keep the camps asleep this many seconds longer */
+  volunteer: 0.5,                     /* Trusted: a local volunteer in the recruit pool at this share of the price */
+  militiaLife: 120, militiaLeash: 300, /* Allied: the militia's time in the field and how far it strays from the landing zone */
+  gunLife: 60,                        /* the Stronghold gun team's sentry gun */
+  tiers: [
+    { at: 0, name: 'Wary' },
+    { at: 25, name: 'Friendly' },
+    { at: 50, name: 'Trusted' },
+    { at: 75, name: 'Allied' }
+  ]
+};
 /* the most call-ins the ship can keep ready on one drop, and the number keys that call them */
 D.SLOT_MAX = 10;
 /* company records, kept with the campaign. low: smaller is better */
@@ -975,6 +1005,7 @@ D.ITEM_ORDER = ['medkit', 'charge', 'cell', 'cache', 'crate', 'core'];
 /* evo: on the outer worlds, near the Rift, hostiles change this much faster and the boss arrives already evolved */
 D.WORLDS = [
   { id: 'verdance', name: 'Verdance', faction: 'brood', hue: 130,
+    locals: { name: 'The hill farmers', who: 'the hill farmers', text: 'A few hundred farmers held out in the high valleys above the canopy, where the roots run thin. They know every trail the Brood uses.' },
     text: 'A green colony world gone quiet. The Brood has been nesting under the canopy for a year.',
     story: "Verdance fed the sector: two hundred farm towns under a canopy seeded two centuries ago. Fourteen months ago the towns stopped answering, one valley at a time. The first relief column found empty streets and warm soil. The Brood came up through the roots and nested under the trees, and every month the nests reach deeper. Fleet wants the world back before the next hatching season.",
     epilogue: "With the Matriarch dead the swarm breaks into leaderless packs and the canopy goes quiet. The first farm crews land within the week. Nobody can explain how the Brood reached a sealed colony world, or who carved the spiral under the nest.",
@@ -996,6 +1027,7 @@ D.WORLDS = [
         log: "Carved into the root wall of the nest, older than the colony: a spiral of light. The same sign turns up again at Eidolon's Gate." }
     ] },
   { id: 'dustreach', name: 'Dustreach', faction: 'severed', hue: 35,
+    locals: { name: 'The well towns', who: 'the well towns', text: 'The well towns still pump water under the warlord\'s tax. They hate the Severed and fear them more.' },
     text: 'A mining world whose garrison cut its ties and kept the guns. They call themselves the Severed.',
     story: "Dustreach mined the ore that built the fleet, and its garrison guarded the mines. When the war ended and the relief convoys stopped coming, the garrison decided nobody was coming back for them. They cut their ties, kept the guns and named themselves the Severed. Their warlord rules the dunes from a rolling fortress and taxes every well in water and blood.",
     epilogue: "The column burns on the flats, and most of the militia lay down their rifles for water and a ride home. The pumps run again for the mining towns. A few hundred of the hardest Severed got off world before the column fell, and their course pointed outward.",
@@ -1017,6 +1049,7 @@ D.WORLDS = [
         log: "The Warlord's last order, never sent: 'Fall back to Ironfall. The hulks will hold us.'" }
     ] },
   { id: 'korrin', name: 'Korrin Forge', faction: 'choir', hue: 12,
+    locals: { name: 'The Korrin miners', who: 'the Korrin miners', text: 'The miners who named the Rust Choir still work the deep shafts the machines have no use for. They hear the Choir sing before it moves.' },
     text: 'An automated foundry moon. Nobody told the machines the war ended, so they kept building soldiers.',
     story: "Korrin Forge is a moon of foundries run by one industrial mind that built tanks for the last war. When the war ended nobody sent the order to stop. The mind kept building and kept improving, and it started to sing to itself on every frequency. The miners named it the Rust Choir. Now its soldiers walk off the lines faster than the old fleet could ever destroy them.",
     epilogue: "The kilns cool for the first time in seventeen years, and the drones left on the lines stand still where they were. Salvage crews strip the foundries for the fleet. The Choir's song is gone from Korrin, but a listening post still picks it up, faint, from the direction of Stormhold.",
@@ -1080,6 +1113,7 @@ D.WORLDS = [
         log: "Under the Heart, the same spiral of light as on Verdance, cut deep and fresh. The Brood carve it facing the Null Reach." }
     ] },
   { id: 'ironfall', name: 'Ironfall', faction: 'severed', hue: 165, evo: 1.3,
+    locals: { name: 'The salvage clans', who: 'the salvage clans', text: 'Salvage clans have lived among the hulks for two generations. The Severed take their best finds and anyone who can shoot.' },
     text: 'The graveyard of the old Home Fleet, where the last of the Severed turn warship hulks into fortresses.',
     story: "Ironfall is where the Home Fleet died: two hundred warships brought down over one desert in the last battle of the old war. The hulks still lie where they fell, and wreckage still rains from orbit. The Severed who fled Dustreach came here and found an arsenal nobody guarded. They strip the wrecks for armor and guns, and every week their gear gets heavier.",
     epilogue: "The Warlord falls in the shadow of the flagship, and the last of the Severed hand over their plate and their rifles. Fleet salvage crews give the Home Fleet's dead a proper burial in orbit. The beacon calls only for help now, and help answers.",
@@ -1101,6 +1135,7 @@ D.WORLDS = [
         log: "From the Warlord's cabin: 'They told us the Change would make us strong enough to never need anyone. It did. It is not finished with us.'" }
     ] },
   { id: 'stormhold', name: 'Stormhold', faction: 'choir', hue: 55, evo: 1.3,
+    locals: { name: 'The tower families', who: 'the tower families', text: 'The families who kept the weather towers live in the storm shelters under them and farm the few fields the storms still spare.' },
     text: 'A storm world of old lightning towers, where the Rust Choir learned to build with the weather itself.',
     story: "Stormhold was a weather engine: a ring of towers built to tame a world of endless storms so it could be farmed. The engine's mind was the same make as the one on Korrin Forge, and when the Choir sang to it, it sang back. Together they turned the storms into a factory. Choir machines here are refitted in the field by Refit Nodes and come back from every fight better armed.",
     epilogue: "The Thunder Engine goes dark and the storms over Stormhold rage on their own again, nobody's tool. Fleet engineers rebuild the towers under human hands. The Choir's song has finally stopped, everywhere.",

@@ -528,6 +528,7 @@ Game.newGame = function (seed) {
     done: {}, weather: {}, world: 0, won: false, memorial: [],
     fails: {}, last: {}, augStock: {}, diff: 'normal', bonds: {}, streak: 0, offV: 2,
     logs: {}, adapt: {}, wv: 3,      /* recovered zone logs, what each faction has adapted to, the ten-world campaign */
+    fob: {}, good: {},      /* forward operating bases by world, goodwill with each world's people */
     stats: { drops: 0, wins: 0, kills: 0, kia: 0 }
   };
   D.START_ROSTER.forEach(function (cls) { G.roster.push(Game.newTrooper(G, cls, 1)); });
@@ -552,6 +553,14 @@ Game.rollPool = function (G) {
     var t = Game.newTrooper(G, cls, lvl);
     t.price = Math.round(D.CLASSES[cls].cost * (1 + 0.3 * (lvl - 1)));
     G.pool.push(t);
+  }
+  /* a world whose people trust the company's base there: one of them volunteers each day, for less */
+  var vw = Game.volunteerWorld(G);
+  if (vw >= 0) {
+    var vc = pick(G, classes.filter(function (k) { return k !== 'walker'; })), vt = Game.newTrooper(G, vc, lvl);
+    vt.price = Math.round(D.CLASSES[vc].cost * (1 + 0.3 * (lvl - 1)) * D.FOB.volunteer);
+    vt.local = D.WORLDS[vw].name;
+    G.pool.push(vt);
   }
 };
 
@@ -620,13 +629,136 @@ Game.zoneState = function (G, wi, zi) {
 Game.isReplay = function (G, z) { return !!(z && !G.skirmish && z.type !== 'endless' && G.done && G.done[z.id]); };
 Game.replayPay = function (G, z) { return Math.round(Game.reward(G, z) * T.replayPay); };
 Game.worldDone = function (G, wi) { var zs = D.WORLDS[wi].zones; return !!G.done[zs[zs.length - 1].id]; };
-/* the orbital run comes before a drop into hostile ground: a zone not cleared on this tour, on a world not yet freed. Never an endless drop */
-Game.orbitDue = function (G, z) {
+/* hostile ground: a zone not cleared on this tour, on a world not yet freed. Never an endless drop */
+Game.hostileGround = function (G, z) {
   if (!z || G.skirmish || z.type === 'endless' || (G.done && G.done[z.id])) return false;
   var wi = Game.worldOf(z);
   return !(wi >= 0 && Game.worldDone(G, wi));
 };
+/* a drop into hostile ground launches from the company's base on that world instead of running the picket, unless the
+   orbital run is set to be flown anyway (G.fobFly) */
+Game.fromBase = function (G, z) { return Game.hostileGround(G, z) && !!Game.fobOf(G, Game.worldOf(z)) && !G.fobFly; };
+/* the orbital run comes before a drop into hostile ground, unless a base launches it */
+Game.orbitDue = function (G, z) { return Game.hostileGround(G, z) && !Game.fromBase(G, z); };
 Game.clearedIn = function (G, wi) { return D.WORLDS[wi].zones.filter(function (q) { return G.done[q.id]; }).length; };
+
+/* ---- forward operating bases (D.FOB) ----
+   One base a world, kept from tour to tour. G.fob[wi] = { lvl, day, paid, aidDay }; G.good[wi] is goodwill, 0 to D.FOB.max,
+   with the world's people (D.WORLDS locals), and it only moves where a base stands. */
+Game.fobOf = function (G, wi) { var b = G && !G.skirmish && G.fob && G.fob[wi]; return b && b.lvl ? b : null; };
+Game.fobLvl = function (G, wi) { var b = Game.fobOf(G, wi); return b ? b.lvl : 0; };
+Game.fobInfo = function (G, wi) { var n = Game.fobLvl(G, wi); return n ? D.FOB.levels[n - 1] : null; };
+Game.fobCount = function (G) { var n = 0; D.WORLDS.forEach(function (w, wi) { if (Game.fobOf(G, wi)) n++; }); return n; };
+/* what the next level costs here, or null at the top: every other base standing raises it */
+Game.fobCost = function (G, wi) {
+  var n = Game.fobLvl(G, wi), nx = D.FOB.levels[n];
+  return nx ? Math.round(nx.cost * (1 + D.FOB.grow * (Game.fobCount(G) - (n ? 1 : 0)))) : null;
+};
+/* why the base here cannot be built or raised now, or '' */
+Game.fobWhy = function (G, wi) {
+  var w = D.WORLDS[wi];
+  if (!G || G.skirmish) return 'No bases in a skirmish';
+  if (!w) return 'No such world';
+  var has = !!Game.fobOf(G, wi);
+  if (!has && wi > G.world) return 'Reach ' + w.name + ' first';
+  if (!has && !Game.clearedIn(G, wi)) return 'Take a zone on ' + w.name + ' first';
+  var c = Game.fobCost(G, wi);
+  if (c === null) return 'The base on ' + w.name + ' is a ' + D.FOB.levels[D.FOB.levels.length - 1].name + ' already';
+  if (G.rq < c) return 'Not enough requisition';
+  return '';
+};
+/* build the base, or raise it a level */
+Game.fobBuild = function (G, wi) {
+  var e = Game.fobWhy(G, wi);
+  if (e) return e;
+  G.rq -= Game.fobCost(G, wi);
+  G.fob = G.fob || {};
+  var b = G.fob[wi] = G.fob[wi] || { lvl: 0, day: G.day, paid: 0 };
+  if (!b.lvl) b.day = G.day;
+  b.lvl++;
+  if (Game.locals(wi)) { G.good = G.good || {}; G.good[wi] = G.good[wi] || 0; }
+  return '';
+};
+/* the people of a world, or null where nobody is left */
+Game.locals = function (wi) { return (D.WORLDS[wi] && D.WORLDS[wi].locals) || null; };
+Game.goodOf = function (G, wi) { return Game.locals(wi) && G && G.good ? G.good[wi] || 0 : 0; };
+/* 0 Wary, 1 Friendly, 2 Trusted, 3 Allied */
+Game.goodTier = function (G, wi) { var g = Game.goodOf(G, wi), n = 0; D.FOB.tiers.forEach(function (q, i) { if (g >= q.at) n = i; }); return n; };
+/* what a goodwill tier brings on world wi */
+Game.goodPerk = function (wi, ti) {
+  var w = D.WORLDS[wi], l = w.locals;
+  return ti === 1 ? 'Trade: the base pays ' + Math.round(D.FOB.trade * 100) + '% more.' :
+    ti === 2 ? 'Scouts: camps on ' + w.name + ' wake ' + D.FOB.wake + ' seconds later. Volunteers: one of ' + (l ? l.who : 'them') + ' joins the recruit pool each day at ' + Math.round(D.FOB.volunteer * 100) + '% of the price.' :
+    ti === 3 ? 'Militia: ' + D.MILITIA_TEAM.length + ' of their fighters land with the squad on ' + w.name + ' and hold the landing zone for ' + D.FOB.militiaLife + ' seconds.' :
+    'They keep their distance.';
+};
+/* goodwill moves only where a base stands; what changed, with the tier before and after, or null */
+function goodMove(G, wi, n) {
+  if (!n || !Game.locals(wi) || !Game.fobOf(G, wi)) return null;
+  G.good = G.good || {};
+  var was = G.good[wi] || 0, t0 = Game.goodTier(G, wi);
+  G.good[wi] = clamp(was + n, 0, D.FOB.max);
+  if (G.good[wi] === was) return null;
+  return { wi: wi, name: D.WORLDS[wi].name, n: G.good[wi] - was, now: G.good[wi], tier: Game.goodTier(G, wi), was: t0 };
+}
+Game.goodMove = goodMove;
+/* what a base pays a day: its level, and more where its people are Friendly or better */
+Game.fobPay = function (G, wi) {
+  var f = Game.fobInfo(G, wi);
+  return f ? Math.round(f.rq * (Game.locals(wi) && Game.goodTier(G, wi) >= 1 ? 1 + D.FOB.trade : 1)) : 0;
+};
+Game.fobIncome = function (G) { var n = 0; D.WORLDS.forEach(function (w, wi) { n += Game.fobPay(G, wi); }); return n; };
+/* each day every base pays, and wins a little goodwill where the world has people */
+function fobDay(G) {
+  if (!G || G.skirmish || !G.fob) return null;
+  var r = { rq: 0, n: 0, ups: [] };
+  D.WORLDS.forEach(function (w, wi) {
+    var f = Game.fobInfo(G, wi);
+    if (!f) return;
+    var p = Game.fobPay(G, wi);
+    r.rq += p; r.n++;
+    G.fob[wi].paid = (G.fob[wi].paid || 0) + p;
+    var m = goodMove(G, wi, f.good);
+    if (m && m.tier > m.was) r.ups.push(m);
+  });
+  G.rq += r.rq;
+  return r.n ? r : null;
+}
+/* Send aid: food, medicine and engineers for a world's people, once a day */
+Game.fobAidWhy = function (G, wi) {
+  var w = D.WORLDS[wi];
+  if (!w || !G || G.skirmish) return 'No such world';
+  if (!w.locals) return 'Nobody is left on ' + w.name + ' to help';
+  if (!Game.fobOf(G, wi)) return 'Build a base on ' + w.name + ' first';
+  if (G.fob[wi].aidDay === G.day) return 'Aid already went out today';
+  if (Game.goodOf(G, wi) >= D.FOB.max) return 'They could not trust the company more';
+  if (G.rq < D.FOB.aidCost) return 'Not enough requisition';
+  return '';
+};
+Game.fobAid = function (G, wi) {
+  var e = Game.fobAidWhy(G, wi);
+  if (e) return e;
+  G.rq -= D.FOB.aidCost;
+  G.fob[wi].aidDay = G.day;
+  goodMove(G, wi, D.FOB.aidGood);
+  return '';
+};
+/* the first world whose people are Trusted or better: one of them volunteers each day */
+Game.volunteerWorld = function (G) {
+  if (!G || G.skirmish || !G.fob) return -1;
+  for (var wi = 0; wi < D.WORLDS.length; wi++) if (Game.fobOf(G, wi) && Game.locals(wi) && Game.goodTier(G, wi) >= 2) return wi;
+  return -1;
+};
+/* what a base on the drop's world brings to the drop: command points, the gun team, scouts and the militia */
+Game.fobSpec = function (G, z) {
+  if (!G || G.skirmish || !z) return null;
+  var wi = Game.worldOf(z);
+  if (wi < 0 && z.wi >= 0) wi = z.wi;
+  var f = Game.fobInfo(G, wi);
+  if (!f) return null;
+  var ti = Game.locals(wi) ? Game.goodTier(G, wi) : -1;
+  return { wi: wi, world: D.WORLDS[wi].name, base: f.name, lvl: Game.fobLvl(G, wi), cp: f.cp, gun: f.gun ? 1 : 0, wake: ti >= 2 ? D.FOB.wake : 0, militia: ti >= 3 ? 1 : 0, launch: Game.fromBase(G, z) };
+};
 
 Game.spec = function (G, z, faction, squad, reserves, supports, aid, wings) {
   var a = {};
@@ -637,7 +769,7 @@ Game.spec = function (G, z, faction, squad, reserves, supports, aid, wings) {
     squad: squad, reserves: reserves, supports: supports, ups: G.ups, aid: a, diff: G.diff || 'normal', bonds: G.bonds || {}, boon: G.boon || {},
     wings: wings || [], cup: G.cup || {}, fevo: Game.fevoMap(G), prio: (G.prio || []).filter(function (id) { return (supports || []).indexOf(id) >= 0; }),
     rqMul: G.skirmish ? 0 : (D.DIFF[G.diff] || D.DIFF.normal).rq,
-    evo: Game.evoOf(z), adapt: Game.adaptOf(G, faction)
+    evo: Game.evoOf(z), adapt: Game.adaptOf(G, faction), fob: Game.fobSpec(G, z)
   };
 };
 
@@ -786,9 +918,11 @@ Game.failsAt = function (G, z) { return (G.fails && G.fails[z.id]) || 0; };
 Game.aidPicks = function (G, z) { var n = Game.failsAt(G, z); return G.skirmish ? 0 : n >= 3 ? 2 : n >= 1 ? 1 : 0; };
 
 /* onDrop: who was on the drop that ended the day; everyone else fit aboard trains. Returns what training did. */
-function passDay(G, skipIds, onDrop) {
+function passDay(G, skipIds, onDrop, sink) {
   var trained = train(G, onDrop);
   G.day++;
+  var fd = fobDay(G);      /* the bases pay, and their worlds' people warm to them */
+  if (sink && fd) sink.fob = fd;
   G.roster.forEach(function (t) { if (t.out > 0 && !(skipIds && skipIds[t.id])) t.out--; if (t.grief > 0) t.grief--; });
   Game.rollWeather(G);
   Game.rollPool(G);
@@ -822,9 +956,9 @@ function draft(G, lvl) {
 /* on a streak, a day spent waiting for the wounded costs nothing */
 Game.freeWait = function (G) { return Game.easing(G) && G.roster.some(function (t) { return t.out > 0; }); };
 Game.wait = function (G) {
-  var free = Game.freeWait(G), trained = passDay(G, null, null);
+  var free = Game.freeWait(G), sink = {}, trained = passDay(G, null, null, sink);
   if (!free) addThreat(G, 1);
-  var r = { trained: trained, hired: Game.autoHire(G), equipped: Game.autoEquip(G) };
+  var r = { trained: trained, fob: sink.fob || null, hired: Game.autoHire(G), equipped: Game.autoEquip(G) };
   r.auto = Game.autoLevel(G); r.promoted = Game.autoPromote(G); r.augmented = Game.autoAugment(G); r.bought = Game.autoPurchase(G); r.upgraded = Game.autoUpgrade(G);
   return r;
 };
@@ -840,7 +974,7 @@ Game.recs = function (G) {
 /* a hostile type is faction:key */
 Game.typeName = function (kk) { var p = String(kk).split(':'), f = D.FACTIONS[p[0]], u = f && f.units[p[1]]; return u ? u.name : p[1] || kk; };
 Game.typeFaction = function (kk) { var f = D.FACTIONS[String(kk).split(':')[0]]; return f ? f.name : ''; };
-Game.callName = function (id) { return id === 'pod' ? 'Landing pods' : id === 'hull' ? 'Hull gun' : D.SUPPORT[id] ? D.SUPPORT[id].name : id; };
+Game.callName = function (id) { return id === 'pod' ? 'Landing pods' : id === 'hull' ? 'Hull gun' : id === 'fob' ? 'Base gun team' : id === 'militia' ? 'Local militia' : D.SUPPORT[id] ? D.SUPPORT[id].name : id; };
 function sumOf(o) { var n = 0; for (var k in o) n += o[k] || 0; return n; }
 /* every trooper serving and every one who fell, with what they have done */
 Game.scoreboard = function (G) {
@@ -890,6 +1024,7 @@ Game.recordsCsv = function (G) {
 Game.finish = function (G, z, b) {
   var rep = Sim.report(b), won = b.result === 'won', endless = z.type === 'endless', replay = Game.isReplay(G, z), day0 = G.day;
   Game.recs(G);
+  var fobHeal = !G.skirmish && !!(Game.fobInfo(G, Game.worldOf(z)) || {}).heal;      /* a Firebase or Stronghold's field hospital */
   var out = { medsUsed: b.stats.meds || 0, droneFetch: b.stats.droneFetch || 0, result: b.result, lines: [], rq: 0, bonus: 0, zone: z.name, kills: b.kills, time: Math.round(b.t), newWorld: null, campaignWon: false, replacements: 0, sent: [], back: [], threat: 0, streak: 0, notes: [], say: [], replay: replay, grown: b.grown || 0, groundClear: b.groundClear || 0, rolls: (b.rolls || []).slice(), megas: b.megaUp || 0, megaKills: b.megaKills || 0, megaDown: (b.megaDown || []).slice(), orbit: b.orbit ? { k: b.orbit.k, name: b.orbit.name, hull: b.orbit.hull, capital: !!b.orbit.capital, capName: b.orbit.capName || '' } : null };
   var base = won ? T.kiaWin : (b.result === 'extracted' || endless ? T.kiaExtract : T.kiaLose);
   var fresh = {}, anyDown = false;
@@ -918,7 +1053,7 @@ Game.finish = function (G, z, b) {
       if (grand(G) < p) line.status = 'kia';
       else {
         line.status = 'wounded';
-        line.days = r.evac ? 1 : Math.max(1, 1 + Math.floor(grand(G) * 2) + (won ? 0 : 1) - (G.ups.medbay ? 1 : 0) - (Game.fevo(G, 'medbay') >= 1 ? 1 : 0));      /* Field surgery */
+        line.days = r.evac ? 1 : Math.max(1, 1 + Math.floor(grand(G) * 2) + (won ? 0 : 1) - (G.ups.medbay ? 1 : 0) - (Game.fevo(G, 'medbay') >= 1 ? 1 : 0) - (fobHeal ? 1 : 0));      /* Field surgery, a base's field hospital */
         if (r.evac) line.evac = true;
         t.out = line.days; fresh[t.id] = 1;
       }
@@ -1028,10 +1163,16 @@ Game.finish = function (G, z, b) {
     out.streak = G.streak;
     out.fails = G.fails[z.id];
   }
+  /* the world's people see how the company does on their ground: only where a base stands */
+  if (zw >= 0 && !G.skirmish) {
+    var gm = goodMove(G, zw, won ? D.FOB.win + (out.liberated ? D.FOB.freed : 0) : b.result === 'extracted' && !anyDown ? 0 : -D.FOB.loss);
+    if (gm) out.good = gm;
+  }
+  if (b.fob) out.fobUsed = { base: b.fob.base, world: b.fob.world, launch: !!b.fob.launch, militia: !!b.fob.militia, gun: !!b.fob.gun };
   delete G.boon;                      /* an edge from the ship lasts one drop */
   var onDrop = {};
   rep.forEach(function (r) { onDrop[r.id] = 1; });
-  out.trained = passDay(G, fresh, onDrop);
+  out.trained = passDay(G, fresh, onDrop, out);
   var fit = G.roster.filter(function (t) { return t.out <= 0; }).length;
   var help = !won && Game.easing(G);
   while (G.roster.length < 4 || fit < (help ? Game.podCap(G) : 3)) {
@@ -1482,6 +1623,9 @@ Game.advise = function (G, z, fk) {
   var fitId = null;
   FIT_ORDER.forEach(function (id) { var u = D.UPGRADES[id]; if (!fitId && !G.ups[id] && (!u.need || G.ups[u.need]) && G.rq >= u.cost) fitId = id; });
   if (fitId) add('fitting', 'Fit ' + D.UPGRADES[fitId].name, D.UPGRADES[fitId].text + ' You can afford it now.', 'buy', fitId, 'Fit, ' + D.UPGRADES[fitId].cost + ' RQ');
+  var bw = Game.worldOf(z), ob = D.FOB.levels[0];
+  if (camp && bw >= 0 && !Game.fobOf(G, bw) && !Game.fobWhy(G, bw))
+    add('fob', 'Build a forward operating base', 'An ' + ob.name + ' on ' + D.WORLDS[bw].name + ' gives every drop here ' + ob.cp + ' more command points at the start, launches it from the ground with no orbital run, and pays ' + ob.rq + ' RQ a day.' + (D.WORLDS[bw].locals ? ' It also starts winning over ' + D.WORLDS[bw].locals.who + '.' : ''), 'fob', bw, 'Build, ' + Game.fobCost(G, bw) + ' RQ');
 
   /* 6. the conditions */
   var pm = Sim.mods(z.env, wxKey, []), air = G.slots.some(function (id) { return D.SUPPORT[id].cat === 'air'; });
@@ -1546,6 +1690,7 @@ Game.parse = function (s) {
     G.threat = clamp(G.threat || 0, 0, T.threatMax); G.streak = G.streak || 0;
     G.last = G.last || {}; G.augStock = G.augStock || {}; G.bonds = G.bonds || {}; G.cup = G.cup || {}; G.fevo = G.fevo || {}; G.gearShelf = G.gearShelf || [];
     G.logs = G.logs || {}; G.adapt = G.adapt || {}; G.weather = G.weather || {};
+    G.fob = G.fob || {}; G.good = G.good || {};      /* saves from before forward operating bases */
     /* zones added since the save was made get weather at once */
     D.WORLDS.forEach(function (w) { w.zones.forEach(function (z) { if (!D.WEATHER[G.weather[z.id]]) G.weather[z.id] = D.ENVS[z.env].weather[0]; }); });
     if (!G.wv) {
