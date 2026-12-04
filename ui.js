@@ -246,7 +246,9 @@ var THEMES = {
   triumph: { name: 'Victory March', lvl: 0.36, root: 38, mode: 'ionian', step: 0.25, bar: 8, hold: 1, prog: [0, 3, 4, 0, 5, 3, 4, 0], pad: 'brass', drone: null, notes: 0, lo: 0, hi: 7, fadeIn: 0.4,
     tune: [[4, 1], [4, 1], [4, 1], [7, 5], [8, 2], [7, 2], [5, 2], [3, 2], [4, 3], [6, 1], [8, 2], [6, 2], [7, 6], [null, 2],
       [5, 2], [7, 2], [9, 2], [7, 2], [8, 3], [7, 1], [5, 2], [3, 2], [4, 2], [6, 2], [8, 2], [10, 2], [9, 2], [7, 6]] },
-  nullreach: { name: 'The First Rift', lvl: 0.26, root: 37, mode: 'whole', step: 0.8, bar: 8, hold: 2, prog: [0, 2, 1, 3], pad: 'void', drone: 'sine', glide: 1, lead: 'swell', notes: 0.07, lo: 0, hi: 8 }
+  nullreach: { name: 'The First Rift', lvl: 0.26, root: 37, mode: 'whole', step: 0.8, bar: 8, hold: 2, prog: [0, 2, 1, 3], pad: 'void', drone: 'sine', glide: 1, lead: 'swell', notes: 0.07, lo: 0, hi: 8 },
+  thornfall: { name: 'Root and Thorn', lvl: 0.31, root: 33, mode: 'dorian', step: 0.7, bar: 8, hold: 2, prog: [0, 6, 3, 6], pad: 'wobble', drone: 'triangle', lead: 'marimba', notes: 0.1, lo: -2, hi: 7 },
+  cinderhold: { name: 'The Pyre March', lvl: 0.36, root: 34, mode: 'phrygian', step: 0.4, bar: 8, hold: 2, prog: [0, 1, 5, 1], pad: 'organ', drone: 'sawtooth', lead: 'anvil', notes: 0.06, lo: 0, hi: 7, pulse: 'x...x.x.' }
 };
 /* the pads: oscillator shapes and their detune in cents, the lowpass, the level; sweep opens the filter, vib wobbles, sink sags the pitch, up lifts an octave */
 var PADS = {
@@ -603,6 +605,8 @@ var SONG_ABOUT = {
   ironfall: 'Low brass for a graveyard of ships',
   stormhold: 'A fast arpeggio and a hard pulse under the towers',
   nullreach: 'A sinking swell in a whole tone haze',
+  thornfall: 'A low marimba creeping under a wavering pad',
+  cinderhold: 'An anvil march over a smoldering organ',
   triumph: 'Brass, drums and bells: a march with a written tune'
 };
 function songOrder() { return ['sector'].concat(D.WORLDS.map(function (w) { return w.id; }), ['triumph']).filter(function (k, i, a) { return THEMES[k] && a.indexOf(k) === i; }); }
@@ -797,7 +801,9 @@ function sectorTab() {
   h += '</div>';
   var w = D.WORLDS[S.world], fac = D.FACTIONS[w.faction], locked = S.world > G.world;
   if (G.won) h += victory(G);
-  if (G.opened) h += '<div class="tourline"><b>The sector is bigger now.</b> The record taken from the Eidolon names four worlds past Glasmere, closer to the First Rift. <b>' + esc(G.opened) + '</b> is in reach; the next tour opens again when the Null Reach is free.</div>';
+  if (G.opened) h += '<div class="tourline"><b>The sector is bigger now.</b> ' + (G.opened === D.WORLDS[D.WORLDS.length - 2].name ?
+    'Two signals past the sector edge have been traced: the Overgrowth on Thornfall and the Ashen Legion on Cinderhold. <b>' + esc(G.opened) + '</b> is in reach; the next tour opens again when Cinderhold is free.' :
+    'The record taken from the Eidolon names four worlds past Glasmere, closer to the First Rift. <b>' + esc(G.opened) + '</b> is in reach; the next tour opens again when ' + D.WORLDS[D.WORLDS.length - 1].name + ' is free.') + '</div>';
   h += '<div class="worldinfo"><h2>' + w.name + '</h2><p>' + w.text + '</p>' + (locked ? '<p class="dim">Reach ' + w.name + ' to learn its story.</p>' : '<p class="story">' + w.story + '</p>') +
     '<p><b style="color:' + fac.color + '">' + fac.name + '.</b> ' + fac.text + ' ' + fac.tips + '</p>' + (locked ? '' : evoLine(G, w)) + '</div>';
   h += '<div class="zones">';
@@ -1645,7 +1651,7 @@ var HOW = '<h2>How to play</h2>' +
   '<p><b>24. The orbital run.</b> A drop into hostile ground (a zone not yet taken, on a world not yet freed) starts in orbit: the troop carrier runs the enemy picket to the drop window, about ' + Math.round((D.ORBIT.len - D.ORBIT.x0) / D.ORBIT.spd) + ' seconds, with ' + D.ORBIT.escorts + ' escorts that fight on their own. ' +
   'Every faction meets you with its own ships and its own trick: ' + D.FACTION_ORDER.map(function (f) { return D.ORBIT_FAC[f].name; }).join(', ') + '. ' +
   'Steer with W and S, the arrow keys, or a tap on a lane, and keep out of the red: lane fire from a gunship or the capital ship hits everything in that lane when its count runs out. ' +
-  'The ship\'s systems, 1 to 5, cost no command points, only time to recharge: ' + D.ORBIT_ORDER.map(function (k, i) { return (i + 1) + ' ' + D.ORBIT_ABIL[k].name; }).join(', ') + '. Flak and the torpedo go where you tap; press the key twice to let the ship aim. ' +
+  'The ship\'s systems, 1 to ' + D.ORBIT_ORDER.length + ', cost no command points, only time to recharge: ' + D.ORBIT_ORDER.map(function (k, i) { return (i + 1) + ' ' + D.ORBIT_ABIL[k].name; }).join(', ') + '. Flak and the torpedo go where you tap; press the key twice to let the ship aim. ' +
   'The hull left at the drop window sets how the pods go in: ' + D.ORBIT_GRADES.map(function (g) { return g.name + (g.at ? ' (' + Math.round(g.at * 100) + '% or more)' : '') + ': ' + (g.scatter ? 'up to ' + g.scatter + ' m off the mark and ' + g.delay + ' s late' : 'on the mark') + (g.cp ? ', ' + (g.cp > 0 ? '+' : '') + g.cp + ' CP' : '') + (g.wake ? ', the camps wake ' + Math.abs(g.wake) + ' s ' + (g.wake > 0 ? 'later' : 'sooner') : ''); }).join('; ') + '. ' +
   'A pod hit in orbit sends its troopers down hurt; a carrier destroyed dumps every pod early. Destroy the capital ship for ' + D.ORBIT.capCp + ' more command points and ' + Math.round(D.ORBIT.capPay * 100) + '% more pay on a win. ' +
   'Autopilot (A) lets the crew fly until you steer, Skip lets them fly the rest at once, and Auto orbit, on the title screen or in the briefing, starts every run on Autopilot. A skirmish can leave the run out.</p>' +
@@ -2237,7 +2243,7 @@ function okey(e) {
   if (s.phase !== 'run') { if (k === 'enter') { e.preventDefault(); ACT.odrop(); } return; }
   if (k === 'w' || k === 'arrowup') { e.preventDefault(); oSteer(s.car.ty - 70); }
   else if (k === 's' || k === 'arrowdown') { e.preventDefault(); oSteer(s.car.ty + 70); }
-  else if (k.length === 1 && k >= '1' && k <= '5') oAbility(D.ORBIT_ORDER[+k - 1]);
+  else if (k.length === 1 && k >= '1' && k <= String(D.ORBIT_ORDER.length)) oAbility(D.ORBIT_ORDER[+k - 1]);
   else if (k === ' ') { e.preventDefault(); ACT.pause(); }
   else if (k === 'f') ACT.speed();
   else if (k === 'a') ACT.oauto();

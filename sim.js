@@ -416,6 +416,7 @@ function makeEnemy(b, key, x, y, camp) {
     spT: d.spawn ? d.spawn.every * (0.4 + b.rng() * 0.6) : 0, spCap: 0, bt: 4 + b.rng() * 5, sp: null
   };
   if (d.specials) u.sp = d.specials.map(function (s) { return { s: s, t: s.cd * (0.5 + b.rng() * 0.5) }; });
+  if (d.cone) { u.cone = d.cone; u.burnBase = (d.burn || 4) * ds; u.ds = 1; }      /* a Torchbearer: a cone of fire that leaves its targets burning */
   if (d.evoAura) b.cats = (b.cats || 0) + 1;
   b.units.push(u);
   return u;
@@ -705,6 +706,56 @@ function makeDrone(b, owner, k) {
   return u;
 }
 
+/* ------------------------------------------------------------------ the Colonial Guard
+   The sector garrison's soldiers, dropped by the Colonial Guard call-in: two riflemen and a gunner, a medic with Field medic.
+   They stand on the squad's side, so hostiles shoot them too; they hold near their pod (D.SUPPORT.allies.leash), shoot the
+   nearest awake hostile, and leave when their time is up. Veterans: half again as tough and as long, 30% harder hitting. */
+function makeAlly(b, k, x, y, p) {
+  var d = D.ALLIES[k], s = D.SUPPORT.allies, m = (p.mul || 1) * (1 + T.allyTier * (b.tier - 1)), vet = p.e2;
+  var hp = d.hp * m * (vet ? 1.5 : 1), life = s.life * (vet ? 1.5 : 1);
+  var u = {
+    id: b.nextId++, side: 0, kind: 'ally', key: k, name: d.name, d: d, call: 'allies',
+    x: x, y: y, hx: x, hy: y, px: p.x, py: p.y, r: d.r, a: -1.5708, hp: hp, max: hp, armor: d.armor, shield: 0, shieldMax: 0,
+    spd: d.spd, range: d.range, dmg: d.dmg * m * (vet ? 1.3 : 1), rate: d.rate, dtype: d.dtype, aoe: 0, acc: d.acc, melee: false,
+    heal: d.heal ? d.heal * m : 0, healR: d.healR || 0, leash: s.leash, prio: 1, cost: 0,
+    cd: 0.4 + b.rng() * 0.6, alive: true, stun: 0, slowT: 0, markT: 0, tauntT: 0, burnT: 0, burn: 0, buffT: 0, hitT: -99, life: life, lifeMax: life
+  };
+  b.units.push(u);
+  return u;
+}
+function landAllies(b, p) {
+  var team = D.ALLY_TEAM.concat(p.e1 ? ['medic'] : []), n = team.length;
+  for (var i = 0; i < n; i++) {
+    var a = i / n * 6.283 + 0.4;
+    makeAlly(b, team[i], clamp(p.x + Math.cos(a) * 30, 14, b.W - 14), clamp(p.y + Math.sin(a) * 30, 14, b.H - 14), p);
+  }
+  fx(b, { k: 'text', x: p.x, y: p.y - 34, s: 'COLONIAL GUARD', c: '#ffb347' });
+}
+Sim.makeAlly = makeAlly;
+function allyAI(b, u, dt) {
+  u.moving = false; u.healTgt = null;
+  var R = effRange(b, u), home = { x: u.px, y: u.py }, far = dist(u, home), i, v, tgt = null, d;
+  if (u.heal) {      /* a medic: the most hurt guard or trooper in reach first, then the fight */
+    var best = null, br = 0.9;
+    for (i = 0; i < b.units.length; i++) {
+      v = b.units[i];
+      if (!v.alive || v.side !== 0 || (v.kind !== 'trooper' && v.kind !== 'ally') || dist(u, v) > u.healR + 140) continue;
+      if (v.hp / v.max < br) { br = v.hp / v.max; best = v; }
+    }
+    if (best) {
+      if (dist(u, best) > u.healR * 0.6 && dist(best, home) < u.leash + 120) moveTo(b, u, best.x, best.y, dt, 1);
+      if (dist(u, best) <= u.healR) { best.hp = Math.min(best.max, best.hp + u.heal * dt); u.healTgt = best; }
+    }
+  }
+  tgt = nearest(b, u, 1, R + 160, function (e) { return !e.idle && dist(e, home) < u.leash + R; }) || nearest(b, u, 1, R, null);
+  if (tgt) {
+    d = dist(u, tgt) - tgt.r;
+    if (!u.healTgt && d > R * 0.9 && far < u.leash) moveTo(b, u, tgt.x, tgt.y, dt, 1);
+    else if (far > u.leash) moveTo(b, u, home.x, home.y, dt, 1);
+    if (d <= R) fire(b, u, tgt);
+  } else if (!u.healTgt && hyp(u.hx - u.x, u.hy - u.y) > 6) moveTo(b, u, u.hx, u.hy, dt, 0.7);
+}
+
 /* the trooper with the best drop, for mission honors: damage, healing, revives and kills */
 Sim.mvp = function (b) {
   var best = null, bs = 0;
@@ -847,7 +898,7 @@ function kill(b, u, src) {
       if (who.alive && who.bd.adren) who.hp = Math.min(who.max, who.hp + who.max * who.bd.adren);
     } else {
       /* not a trooper's kill: a sentry pod's, or the call-in that is hitting right now */
-      var by = src && src.kind === 'turret' && !src.owner ? (src.call || 'sentry') : b.curCall;
+      var by = src && (src.kind === 'turret' || src.kind === 'ally') && !src.owner ? (src.call || 'sentry') : b.curCall;
       if (by) b.callKills[by] = (b.callKills[by] || 0) + 1;
     }
     if (b.type === 'endless' && who && who.kind === 'trooper') fieldXp(b, who, (u.cost || 1) * T.fieldKill);      /* field experience for the killer */
@@ -866,6 +917,9 @@ function kill(b, u, src) {
     u.meds = 0;
     rattle(b, u);
     fx(b, { k: 'down', x: u.x, y: u.y, name: u.name });
+  } else if (u.kind === 'ally') {
+    fx(b, { k: 'text', x: u.x, y: u.y - 16, s: 'GUARD DOWN', c: '#ffb347' });
+    fx(b, { k: 'boom', x: u.x, y: u.y, r: 10, c: 'kinetic' });
   } else {
     fx(b, { k: 'boom', x: u.x, y: u.y, r: 22, c: 'explosive' });
   }
@@ -993,6 +1047,7 @@ Sim.call = function (b, id, x, y, ang) {
       if (e1) dropPod(b, x + 22, y, 'sentry', []).mul = pw * (e2 ? 1.6 : 1);
       break;
     case 'supply':  p = dropPod(b, x, y, 'supply', []); p.mul = pw; p.kit = e1; p.shield = e2; break;
+    case 'allies':  p = dropPod(b, x, y, 'allies', []); p.mul = pw; p.e1 = e1; p.e2 = e2; break;
     case 'rocket': case 'flame': case 'arc': case 'weather':
       p = dropPod(b, x, y, 'turret', []); p.tk = s.turret; p.mul = pw; p.e1 = e1; p.e2 = e2;
       break;
@@ -1219,12 +1274,13 @@ Sim.step = function (b, dt) {
     if (u.furyT > 0) u.furyT -= dt;
     if (u.burnT > 0) { u.burnT -= dt; hit(b, u.burnBy || null, u, u.burn * dt, 'fire'); if (!u.alive) continue; }
     if (u.shieldMax > 0 && u.shield < u.shieldMax && b.t - u.hitT > (u.shWait || 4)) u.shield = Math.min(u.shieldMax, u.shield + u.shieldMax * (u.shRegen || 0.08) * dt);
-    if (u.life !== undefined) { u.life -= dt; if (u.life <= 0) { u.alive = false; if (u.carry || u.fetch) dropCarry(b, u); fx(b, { k: 'boom', x: u.x, y: u.y, r: 14, c: 'kinetic' }); continue; } }
+    if (u.life !== undefined) { u.life -= dt; if (u.life <= 0) { u.alive = false; if (u.carry || u.fetch) dropCarry(b, u); fx(b, u.kind === 'ally' ? { k: 'telein', x: u.x, y: u.y } : { k: 'boom', x: u.x, y: u.y, r: 14, c: 'kinetic' }); continue; } }
     u.healTgt = null;
     if (u.mega && u.stun > T.megaStun) u.stun = T.megaStun;      /* a Mega shakes off a long stun */
     if (u.stun > 0) { u.stun -= dt; continue; }
     if (u.kind === 'struct') structStep(b, u, dt);
     else if (u.kind === 'turret') turretStep(b, u, dt);
+    else if (u.kind === 'ally') allyAI(b, u, dt);
     else if (u.side === 0) trooperAI(b, u, dt);
     else enemyAI(b, u, dt);
   }
@@ -1349,6 +1405,7 @@ function landPod(b, p) {
   }
   else if (p.kind === 'turret') { podTurret(b, p); p.turret = true; }
   else b.obst.push({ x: p.x, y: p.y, r: 15, pod: true, v: 0 });
+  if (p.kind === 'allies') landAllies(b, p);
   if (p.kind === 'supply') {
     var s = D.SUPPORT.supply;
     for (i = 0; i < b.units.length; i++) {
@@ -1526,6 +1583,7 @@ function waveScale(u, n) {
   u.wv = 1;
   u.hp *= hm; u.max *= hm; u.shield *= hm; u.shieldMax *= hm; u.dmg *= dm;
   if (u.boom) u.boom.dmg *= dm;
+  if (u.burnBase) u.burnBase *= dm;      /* a Torchbearer's burn grows with its fire */
   return u;
 }
 
@@ -1866,12 +1924,13 @@ function evolve(b, u, quiet) {
   var hm = quiet ? 1 + (T.evoHp - 1) * T.evoBoss : T.evoHp, dm = quiet ? 1 + (T.evoDmg - 1) * T.evoBoss : T.evoDmg;
   u.evoN = n; u.evo = 0;
   u.max *= hm; u.hp *= hm;
-  u.dmg *= dm; if (u.boom) u.boom.dmg *= dm;
+  u.dmg *= dm; if (u.boom) u.boom.dmg *= dm; if (u.burnBase) u.burnBase *= dm;
   u.spd *= T.evoSpd; u.r += 1.5; u.cost = (u.cost || 1) * 1.5;
   if (E.k === 'regen') u.regen = (u.regen || 0) + E.v;
   else if (E.k === 'plate') u.dr = Math.min(0.5, (u.dr || 0) + E.v);
   else if (E.k === 'shield') { var add = u.max * E.v; u.shieldMax = (u.shieldMax || 0) + add; u.shield = (u.shield || 0) + add; }
   else if (E.k === 'quick') { u.rate *= E.v; u.spd *= E.v2; }
+  else if (E.k === 'fury') { u.dmg *= E.v; if (u.boom) u.boom.dmg *= E.v; if (u.burnBase) u.burnBase *= E.v; }
   var nm = u.d.name, pre = n === 1 ? 'Evolved ' : 'Apex ';
   u.name = /^The /.test(nm) ? 'The ' + pre + nm.slice(4) : pre + nm;
   if (!quiet) {
@@ -1888,7 +1947,7 @@ function megaEvolve(b, u) {
   if (!u.alive || !u.megaSet) return false;
   u.megaSet = false; u.mega = true; u.evoN = T.evoMax + 1; u.evo = 0;
   u.max *= hm; u.hp = u.max;
-  u.dmg *= dm; if (u.boom) u.boom.dmg *= dm;
+  u.dmg *= dm; if (u.boom) u.boom.dmg *= dm; if (u.burnBase) u.burnBase *= dm;
   u.spd *= T.megaSpd; u.r *= T.megaSize; u.aoe = Math.max(u.aoe || 0, T.megaAoe);
   u.cost = (u.cost || 1) * 4; u.prio = Math.max(u.prio || 1, 3);
   if (E) {
@@ -1896,6 +1955,7 @@ function megaEvolve(b, u) {
     else if (E.k === 'plate') u.dr = Math.min(0.5, E.v * T.megaTrait);
     else if (E.k === 'shield' && !b.wx.noShield) { add = u.max * E.v * T.megaTrait; u.shieldMax = (u.shieldMax || 0) + add; u.shield = (u.shield || 0) + add; }
     else if (E.k === 'quick') { u.rate *= 1 + (E.v - 1) * T.megaTrait; u.spd *= 1 + (E.v2 - 1) * T.megaTrait; }
+    else if (E.k === 'fury') { add = 1 + (E.v - 1) * T.megaTrait; u.dmg *= add; if (u.boom) u.boom.dmg *= add; if (u.burnBase) u.burnBase *= add; }
   }
   u.name = 'Mega ' + u.d.name;
   b.megaUp++; b.stats.evo++;
@@ -2885,7 +2945,7 @@ function supportAim(b, id, c, eager) {
     if (b.weather === 'clear' && !(storm && c.awake >= (eager ? 1 : 4))) return null;
     return { x: b.cx - (b.wind ? b.wind.x : 0), y: b.cy - (b.wind ? b.wind.y : 0), a: 0 };
   }
-  if (id === 'sentry' || s.turret) {
+  if (id === 'sentry' || s.turret || s.ally) {
     if (!(c.awake >= (eager ? 1 : 4) && b.goal)) return null;
     var gx = b.cx + (b.goal.x - b.cx) * 0.25, gy = b.cy + (b.goal.y - b.cy) * 0.25;
     return { x: gx - (b.wind ? b.wind.x : 0), y: gy - (b.wind ? b.wind.y : 0), a: 0 };

@@ -31,9 +31,10 @@ var ABIL = D.ORBIT_ABIL = {
   torpedo: { name: 'Torpedo', cd: 10, aim: 1, rad: 55, dmg: 480, spd: 520, text: 'A heavy torpedo that finds the biggest ship near where you aim. For gunships and the capital ship.' },
   shield:  { name: 'Shield surge', cd: 18, dur: 3, text: 'The carrier\'s shield fills past full and it takes half damage for 3 seconds.' },
   burn:    { name: 'Evasive burn', cd: 14, dur: 3, mul: 2.2, text: 'The carrier runs more than twice as fast for 3 seconds, ahead and across the lanes, and fighters miss more.' },
-  decoy:   { name: 'Decoy flares', cd: 16, dur: 5, text: 'Flares pull fighters, boarders and lane fire off the carrier for 5 seconds.' }
+  decoy:   { name: 'Decoy flares', cd: 16, dur: 5, text: 'Flares pull fighters, boarders and lane fire off the carrier for 5 seconds.' },
+  wing:    { name: 'Wingmen', cd: 26, dur: 14, n: 2, dmg: 1.25, text: 'Two fighters of the sector patrol join the escort for 14 seconds and hunt whatever is going for the carrier first. They take no orders.' }
 };
-D.ORBIT_ORDER = ['flak', 'torpedo', 'shield', 'burn', 'decoy'];
+D.ORBIT_ORDER = ['flak', 'torpedo', 'shield', 'burn', 'decoy', 'wing'];
 /* how the pods go in, by the hull left: scatter in metres off the mark, seconds late, command points, and seconds before the camps wake */
 D.ORBIT_GRADES = [
   { k: 'clean', at: 0.7, name: 'Clean insertion', scatter: 0, delay: 0, cp: 2, wake: 6, text: 'The pods go in on the mark, and nobody below saw them coming.' },
@@ -49,7 +50,7 @@ var KINDS = {
   mine:    { name: 'Mine', hp: 18, r: 10, boom: 90, trig: 44 },
   capital: { name: 'Capital ship', hp: 800, r: 92, band: 34, warn: 2, every: 4.2, bandDmg: 110, bands: 2, launch: 7 }
 };
-var MUL = { hp: 1, spd: 1, dmg: 1, pod: 1, band: 1, warn: 1, bandDmg: 1, boom: 1, trig: 1 };      /* these scale the base; the rest are set outright */
+var MUL = { hp: 1, spd: 1, dmg: 1, pod: 1, hull: 1, band: 1, warn: 1, bandDmg: 1, boom: 1, trig: 1 };      /* these scale the base; the rest are set outright */
 /* every faction's ships and its trick in orbit */
 D.ORBIT_FAC = {
   brood: { name: 'Brood swarm', text: 'Living ships. Void wasps swarm, spore drifters latch on and eat into the pods, a spitter maw leaves acid hanging in the lane it fires down, spore clouds slow and burn the carrier, and the hive leviathan regrows.',
@@ -63,7 +64,13 @@ D.ORBIT_FAC = {
     mine: { name: 'Choral mine', trig: 1.5, boom: 0.8 }, capital: { name: 'Cathedral ship', shield: 0.35 } },
   veiled: { name: 'Veiled phase fleet', text: 'Crystal ships out of the Rift. Phase darts blink about, rift leeches stay unseen until they are close, shard needles fire down a narrow lane after a short warning, rift mines hide, and the warden spire shifts from one side to the other.',
     fighter: { name: 'Phase dart', blink: 3, dmg: 1.3 }, latcher: { name: 'Rift leech', cloak: 170 }, gunship: { name: 'Shard needle', warn: 0.65, band: 0.65 },
-    mine: { name: 'Rift mine', cloak: 130 }, capital: { name: 'Warden spire', blink: 6 } }
+    mine: { name: 'Rift mine', cloak: 130 }, capital: { name: 'Warden spire', blink: 6 } },
+  bloom: { name: 'Overgrowth seedfleet', text: 'Grown ships. Thorn darts heal as they fly, root pods come in clusters and grow into the pods, bramble spires leave thorns hanging in the lane they fire down, pollen drifts slow and sting the carrier, and the worldseed regrows and sends out darts more often.',
+    fighter: { name: 'Thorn dart', hp: 1.2, regen: 0.04 }, latcher: { name: 'Root pod', n: 1.4, pod: 1.2, hp: 1.4 }, gunship: { name: 'Bramble spire', linger: 2.5 },
+    mine: { name: 'Pollen drift', cloud: 60 }, capital: { name: 'Worldseed', regen: 0.02, launch: 5 } },
+  ashen: { name: 'Ashen war fleet', text: 'Iron ships that burn. Cinder lancers hit hard behind plate, boarding brands sear into the pods and the hull, furnace barges rake two lanes and leave them burning, ember mines burst hot, and the pyre carrier is armored and launches more often.',
+    fighter: { name: 'Cinder lancer', dmg: 1.4, dr: 0.1 }, latcher: { name: 'Boarding brand', pod: 1.4, hull: 1.6 }, gunship: { name: 'Furnace barge', bands: 2, linger: 1.5 },
+    mine: { name: 'Ember mine', boom: 1.3 }, capital: { name: 'Pyre carrier', dr: 0.2, launch: 5 } }
 };
 
 /* ------------------------------------------------------------------ the run */
@@ -169,6 +176,7 @@ function die(s, u) {
     if (u.k !== 'mine') s.kills++;
     if (u === s.cap) { s.capKilled = true; s.fx.push({ k: 'text', x: u.x, y: clamp(u.y, 60, ST.H - 60), s: u.name.toUpperCase() + ' DESTROYED', big: 1 }); }
   } else if (u.k === 'escort') { s.escLost++; s.fx.push({ k: 'text', x: u.x, y: u.y - 16, s: 'ESCORT LOST', c: '#ff8a7a' }); }
+  else if (u.k === 'wing') s.fx.push({ k: 'text', x: u.x, y: u.y - 16, s: 'WINGMAN DOWN', c: '#ffb347' });
   s.fx.push({ k: 'die', x: u.x, y: u.y, r: u.r, side: u.side, big: u.k === 'gunship' || u.k === 'capital', cap: u.k === 'capital' });
 }
 function explode(s, x, y, rad, dmg, kind, shred) {
@@ -219,8 +227,10 @@ function escortPick(s, u) {
   });
   return best;
 }
+/* an escort, and a wingman of the sector patrol, who flies the same way until its time is up and then jumps out */
 function escortStep(s, u, dt) {
   var c = s.car, t;
+  if (u.life !== undefined) { u.life -= dt; if (u.life <= 0) { u.alive = false; s.fx.push({ k: 'jump', x: u.x, y: u.y }); return; } }
   u.pickT -= dt;
   if (u.pickT <= 0 || !u.tgt || !u.tgt.alive || u.tgt.hidden) { u.pickT = 0.5; u.tgt = escortPick(s, u); }
   t = u.tgt;
@@ -228,13 +238,13 @@ function escortStep(s, u, dt) {
   if (t) steer(u, t.x - 60 + Math.cos(u.oa) * 90, clamp(t.y + Math.sin(u.oa) * 90, 10, ST.H - 10), ST.escSpd, dt);
   else steer(u, c.x + u.slot[0], c.y + u.slot[1], ST.escSpd, dt);
   u.cd -= dt;
-  if (t && u.cd <= 0 && dist(u, t) < ST.escR + t.r) { u.cd = ST.escRate; shoot(s, u, t, ST.escDmg * s.pw, 0.75); }
+  if (t && u.cd <= 0 && dist(u, t) < ST.escR + t.r) { u.cd = ST.escRate; shoot(s, u, t, ST.escDmg * s.pw * (u.dmgM || 1), 0.75); }
 }
 function enemyPick(s, u) {
   if (s.decoys.length && s.rng() < 0.85) { var d = nearestDecoy(s, u); if (d) return d; }
   if (s.rng() < 0.6) return s.car;
   var best = s.car, bd = 1e9;
-  s.units.forEach(function (e) { if (e.k === 'escort' && e.alive) { var q = dist(e, u); if (q < bd) { bd = q; best = e; } } });
+  s.units.forEach(function (e) { if ((e.k === 'escort' || e.k === 'wing') && e.alive) { var q = dist(e, u); if (q < bd) { bd = q; best = e; } } });
   return best;
 }
 /* a lane strike: a warning band across the corridor, then fire down all of it */
@@ -300,7 +310,7 @@ function enemyStep(s, u, dt) {
       if (dist(u, c) < o.trig + c.r) {
         u.alive = false;
         hurt(s, c, o.boom, u, true);
-        s.units.forEach(function (e) { if (e.k === 'escort' && e.alive && dist(e, u) < 70) hurt(s, e, o.boom * 0.5, u, false); });
+        s.units.forEach(function (e) { if ((e.k === 'escort' || e.k === 'wing') && e.alive && dist(e, u) < 70) hurt(s, e, o.boom * 0.5, u, false); });
         s.fx.push({ k: 'boom', x: u.x, y: u.y, r: 60 });
       }
       break;
@@ -411,6 +421,12 @@ Space.use = function (s, id, x, y) {
     }
     case 'shield': c.sh = Math.max(c.sh, c.shMax * 1.5); s.surgeT = A.dur; break;
     case 'burn': s.burnT = A.dur; break;
+    case 'wing': {      /* they come up from behind the carrier and take station ahead of it */
+      var wh = ST.escHp * (1 + ST.hpTier * (s.tier - 1));
+      for (k = 0; k < A.n; k++) { var wy = k % 2 ? 1 : -1; mk(s, 0, 'wing', c.x - 240, clamp(c.y + wy * 110, 20, ST.H - 20), { hp: wh, max: wh, r: 7, slot: [80, wy * 48], oa: s.rng() * 6.283, pickT: 0, tgt: null, life: A.dur, lifeMax: A.dur, dmgM: A.dmg }); }
+      s.fx.push({ k: 'text', x: c.x, y: c.y - 62, s: 'WINGMEN INBOUND', c: '#ffb347' });
+      break;
+    }
     case 'decoy':
       for (k = 0; k < 3; k++) s.decoys.push({ x: c.x - 10, y: c.y + (k - 1) * 30, vx: 25 + k * 5, vy: (k - 1) * 40, t: A.dur, decoy: true, alive: true, r: 6 });
       s.units.forEach(function (u) { if (u.side === 1 && u.alive && !(u.latched >= 0) && dist(u, c) < 450) u.pickT = 0; });
@@ -477,6 +493,7 @@ function autopilot(s) {
   if (trapped) { if (!s.cd.burn) Space.use(s, 'burn'); else if (!s.cd.shield) Space.use(s, 'shield'); }
   if (!s.cd.shield && c.hp < c.max * 0.55 && c.sh < c.shMax * 0.2 && near.length + at >= 3) Space.use(s, 'shield');
   if (!s.cd.decoy && near.length + at >= 5) Space.use(s, 'decoy');
+  if (!s.cd.wing && (near.length + at >= 3 || lat || (big && big.k === 'capital'))) Space.use(s, 'wing');
   if (D.ORBIT_ORDER.reduce(function (a, k) { return a + (s.used[k] || 0); }, 0) > used) s.apT = s.t + 1;
 }
 
@@ -537,12 +554,14 @@ var MOUNTS = [
 ];
 var mnt = [], esc = {}, hv = {}, ck = 1, ddt = 0.016, tubeFl = 0, decFl = 0;
 var ENVC = { jungle: '#3f7a46', marsh: '#55683f', dunes: '#cfae76', ruins: '#7d8086', ash: '#5d5048', tundra: '#dde7f0', shard: '#5a4688', spore: '#6a4a78', wreck: '#8f846e', 'static': '#7f8f52', 'void': '#3a2d58' };
-var SKY = { brood: ['#1d0b1f', '#07040a', '#5a1f55'], severed: ['#1f1409', '#080503', '#5a3a1a'], choir: ['#22100a', '#090403', '#6a2a14'], veiled: ['#08202c', '#03080d', '#2a5a7a'] };
+var SKY = { brood: ['#1d0b1f', '#07040a', '#5a1f55'], severed: ['#1f1409', '#080503', '#5a3a1a'], choir: ['#22100a', '#090403', '#6a2a14'], veiled: ['#08202c', '#03080d', '#2a5a7a'], bloom: ['#0e1d0b', '#040803', '#2f5a1f'], ashen: ['#1f0d07', '#080402', '#6a2a10'] };
 var LOOK = {
   brood: { body: '#7a2f66', edge: '#e7c04a', glow: '#c8e04a' },
   severed: { body: '#6b6a3f', edge: '#d9463a', glow: '#ffb347' },
   choir: { body: '#8a5a3a', edge: '#ff4a3a', glow: '#ffd27a' },
-  veiled: { body: '#2a6a7a', edge: '#b07af0', glow: '#8fe9ff' }
+  veiled: { body: '#2a6a7a', edge: '#b07af0', glow: '#8fe9ff' },
+  bloom: { body: '#3e7a2c', edge: '#f2a0d0', glow: '#d4e04a' },
+  ashen: { body: '#3a2e2a', edge: '#ffb03a', glow: '#ff6a2a' }
 };
 
 V.attach = function (canvas) { cv = canvas; g = cv.getContext('2d'); V.layout(); };
@@ -597,6 +616,7 @@ function consume(s) {
       case 'hit': spark(f.x, f.y, 8, ['#ffffff', '#ffb347', '#8a95a5'], 140, 0.5, 2.4); break;
       case 'text': floats.push({ x: f.x, y: f.y, s: f.s, c: f.c || '#ffd24a', t: 0, big: f.big }); break;
       case 'blink': rings.push({ x: f.x, y: f.y, r: f.big ? 120 : 22, c: '#b07af0', t: 0, life: 0.35 }); break;
+      case 'jump': rings.push({ x: f.x, y: f.y, r: 26, c: '#ffb347', t: 0, life: 0.35 }); tracers.push({ x1: f.x, y1: f.y, x2: f.x + 260, y2: f.y, c: '#ffd27a', t: 0, w: 2 }); break;
       case 'charge': rings.push({ x: f.x, y: clamp(f.y, 20, ST.H - 20), r: (f.r || 20) * 1.8, c: '#ff5a4a', t: 0, life: 0.8, rev: 1 }); snd('alert'); break;
       case 'use':
         if (f.id === 'flak') { var fz = mountFire(s.car, 4, f.x, f.y, 0.16); tracers.push({ x1: fz.x, y1: fz.y, x2: f.x, y2: f.y, c: '#ffd27a', t: 0, w: 3 }); }
@@ -634,7 +654,7 @@ V.draw = function (s, ui, dt) {
   for (i = 0; i < s.decoys.length; i++) { var d = s.decoys[i]; g.fillStyle = 'rgba(255,220,150,' + (0.4 + 0.3 * Math.sin(time * 30 + i)) + ')'; disc(g, d.x, d.y, 9); g.fillStyle = '#ffffff'; disc(g, d.x, d.y, 3); }
   if (s.cap && s.cap.alive) drawShip(s, s.cap);
   for (i = 0; i < s.units.length; i++) { u = s.units[i]; if (u.alive && u.side === 1 && u.k !== 'mine' && u.k !== 'capital' && !(u.latched >= 0)) drawShip(s, u); }
-  for (i = 0; i < s.units.length; i++) { u = s.units[i]; if (u.alive && u.k === 'escort') drawEscort(s, u); }
+  for (i = 0; i < s.units.length; i++) { u = s.units[i]; if (u.alive && (u.k === 'escort' || u.k === 'wing')) drawEscort(s, u); }
   drawCarrier(s, c);
   for (i = 0; i < s.units.length; i++) { u = s.units[i]; if (u.alive && u.latched >= 0) drawShip(s, u); }
   for (i = 0; i < s.torps.length; i++) { var p = s.torps[i]; g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.fillStyle = '#dfe8f2'; g.fillRect(-7, -2, 14, 4); g.fillStyle = '#7fe1ff'; disc(g, -9, 0, 3 + Math.random() * 2); g.restore(); }
@@ -723,7 +743,7 @@ function drawBands(s) {
       g.beginPath(); g.moveTo(camX, y0); g.lineTo(camX + vw, y0); g.moveTo(camX, y0 + hh); g.lineTo(camX + vw, y0 + hh); g.stroke(); g.setLineDash([]);
       label(g, 'LANE FIRE ' + Math.max(0, b.warn).toFixed(1) + ' s', camX + 90, b.y + 5, '#ff8a7a', 12);
     } else if (b.linger && b.life > 0.3) {
-      g.fillStyle = 'rgba(160,220,60,' + (0.12 + 0.06 * Math.sin(time * 6)) + ')'; g.fillRect(camX, y0, vw, hh);
+      g.fillStyle = 'rgba(' + ({ bloom: '220,200,90', ashen: '255,110,40' }[s.faction] || '160,220,60') + ',' + (0.12 + 0.06 * Math.sin(time * 6)) + ')'; g.fillRect(camX, y0, vw, hh);
     } else {
       var a = Math.max(0, b.life / 0.3);
       g.fillStyle = 'rgba(255,230,200,' + 0.55 * a + ')'; g.fillRect(camX, y0, vw, hh);
@@ -735,9 +755,10 @@ function drawMine(s, u) {
   var L = LOOK[s.faction] || LOOK.brood, o = u.o;
   if (o.cloud) {
     var cg = g.createRadialGradient(u.x, u.y, 0, u.x, u.y, o.cloud);
-    cg.addColorStop(0, 'rgba(170,200,70,0.42)'); cg.addColorStop(0.7, 'rgba(140,110,150,0.25)'); cg.addColorStop(1, 'rgba(120,70,130,0)');
+    var pol = s.faction === 'bloom';
+    cg.addColorStop(0, pol ? 'rgba(240,220,110,0.42)' : 'rgba(170,200,70,0.42)'); cg.addColorStop(0.7, pol ? 'rgba(242,160,208,0.25)' : 'rgba(140,110,150,0.25)'); cg.addColorStop(1, pol ? 'rgba(242,160,208,0)' : 'rgba(120,70,130,0)');
     g.fillStyle = cg; disc(g, u.x, u.y, o.cloud);
-    g.strokeStyle = 'rgba(200,224,74,0.5)'; g.lineWidth = 1.5; g.setLineDash([4, 7]); ring(g, u.x, u.y, o.cloud * 0.92); g.setLineDash([]);
+    g.strokeStyle = pol ? 'rgba(242,200,110,0.5)' : 'rgba(200,224,74,0.5)'; g.lineWidth = 1.5; g.setLineDash([4, 7]); ring(g, u.x, u.y, o.cloud * 0.92); g.setLineDash([]);
     g.fillStyle = L.glow;
     for (var sp = 0; sp < 9; sp++) { var sa = sp * 0.7 + time * (0.3 + sp * 0.05) + u.id, sr = o.cloud * (0.2 + 0.08 * sp); disc(g, u.x + Math.cos(sa) * sr, u.y + Math.sin(sa) * sr * 0.8, 2); }
     return;
@@ -758,11 +779,11 @@ function drawMine(s, u) {
 /* ---- every hostile ship, in its faction's look (Brood flesh, Severed scrap, Choir rings, Veiled crystal), with its weapons in plain view:
    a fighter's gun turns to what it shoots at and its shots leave from it; a gunship's or capital ship's lane guns glow brighter as their
    lanes count down and flash when they fire; a capital ship's launch bay lights before fighters come out; boarders show their clamps */
-var FGUN = { brood: { x: 0.72, len: 0.95, w: 0.4 }, severed: { x: 0.05, len: 1.45, w: 0.42 }, choir: { x: 0, len: 1.35, w: 0.5 }, veiled: { x: 0.1, len: 1.4, w: 0.42 } };
+var FGUN = { brood: { x: 0.72, len: 0.95, w: 0.4 }, severed: { x: 0.05, len: 1.45, w: 0.42 }, choir: { x: 0, len: 1.35, w: 0.5 }, veiled: { x: 0.1, len: 1.4, w: 0.42 }, bloom: { x: 0.55, len: 1.05, w: 0.38 }, ashen: { x: 0.1, len: 1.4, w: 0.44 } };
 /* a capital ship's mounts, in its own frame facing the carrier, the corridor side being +y: two lane guns, three lighter turrets */
 var CMOUNT = [{ x: 0.55, y: 0.42, len: 0.55, w: 0.2, main: 1 }, { x: -0.05, y: 0.5, len: 0.55, w: 0.2, main: 1 }, { x: 1.0, y: 0.22, len: 0.26, w: 0.1 }, { x: -0.5, y: 0.45, len: 0.26, w: 0.1 }, { x: 0.25, y: 0.6, len: 0.22, w: 0.09 }];
 /* how each faction's hull pulls those mounts in, so they sit on the hull: the Choir's rings are round, the Veiled crystal is thin */
-var CFIT = { brood: [1, 1], severed: [1, 1], choir: [0.78, 0.78], veiled: [1, 0.55] };
+var CFIT = { brood: [1, 1], severed: [1, 1], choir: [0.78, 0.78], veiled: [1, 0.55], bloom: [0.9, 0.9], ashen: [1, 1] };
 function hstate(u) { return hv[u.id] || (hv[u.id] = { a: u.a || Math.PI, fl: 0, ma: [], lT: 99, bay: 0 }); }
 /* how far a ship's lanes have counted down, 0 to 1 */
 function charge(s, u) { var m = 0; for (var i = 0; i < s.bands.length; i++) { var b = s.bands[i]; if (b.src === u.id && !b.fired) m = Math.max(m, 1 - b.warn / b.w0); } return m; }
@@ -802,6 +823,19 @@ function weapon(f, L, len, w, glow, fl, ol) {
     for (i = -1; i <= 1; i += 2) { g.fillRect(w * 0.2, i * w * 0.42 - w * 0.13, len - w * 0.2, w * 0.26); g.strokeRect(w * 0.2, i * w * 0.42 - w * 0.13, len - w * 0.2, w * 0.26); }
     g.strokeStyle = hexA(L.glow, 0.35 + 0.65 * glow); g.lineWidth = ol * (1 + 2.5 * glow); g.beginPath(); g.moveTo(w * 0.3, 0); g.lineTo(len * (0.55 + 0.45 * glow), 0); g.stroke(); g.lineWidth = ol;
     g.fillStyle = L.body; g.strokeStyle = L.edge; disc(g, 0, 0, w * 0.5); ring(g, 0, 0, w * 0.5);
+  } else if (f === 'bloom') {      /* a tapered green stem with thorns and a pink bud at the tip that opens as it charges */
+    g.fillStyle = '#2e5e22'; g.strokeStyle = L.edge;
+    poly(g, [0, -w * 0.4, len, -w * 0.22, len, w * 0.22, 0, w * 0.4]); g.fill(); g.stroke();
+    g.fillStyle = '#c8d870'; for (i = 1; i <= 2; i++) { var tq = len * i / 3; poly(g, [tq, -w * 0.3, tq - w * 0.32, -w * 0.68, tq - w * 0.12, -w * 0.3]); g.fill(); poly(g, [tq, w * 0.3, tq - w * 0.32, w * 0.68, tq - w * 0.12, w * 0.3]); g.fill(); }
+    g.fillStyle = L.body; disc(g, 0, 0, w * 0.6); ring(g, 0, 0, w * 0.6);
+    g.fillStyle = hexA(L.edge, 0.6 + 0.4 * glow); disc(g, len, 0, w * (0.3 + 0.25 * glow)); g.fillStyle = hexA(L.glow, 0.4 + 0.6 * glow); disc(g, len, 0, w * 0.14 * (1 + glow));
+  } else if (f === 'ashen') {      /* a heavy iron barrel banded with embers that brighten as it charges */
+    g.fillStyle = '#4a3a34'; g.strokeStyle = '#120c0a';
+    g.fillRect(0, -w * 0.24, len, w * 0.48); g.strokeRect(0, -w * 0.24, len, w * 0.48);
+    g.fillStyle = '#2a201c'; g.fillRect(len - w * 0.5, -w * 0.34, w * 0.5, w * 0.68); g.strokeRect(len - w * 0.5, -w * 0.34, w * 0.5, w * 0.68);
+    g.fillStyle = hexA(L.glow, 0.35 + 0.65 * glow); for (i = 1; i <= 2; i++) g.fillRect(len * i / 3, -w * 0.24, w * 0.12, w * 0.48);
+    g.fillStyle = L.body; g.strokeStyle = L.edge; disc(g, 0, 0, w * 0.62); ring(g, 0, 0, w * 0.62);
+    if (glow > 0) { g.fillStyle = hexA(L.glow, glow); disc(g, len, 0, w * 0.4 * (0.5 + glow)); }
   } else {
     g.fillStyle = '#5fb0c4'; g.strokeStyle = L.edge;
     poly(g, [len, 0, len * 0.4, -w * 0.42, 0, 0, len * 0.4, w * 0.42]); g.fill(); g.stroke();
@@ -900,6 +934,49 @@ function drawShip(s, u) {
         g.fillStyle = hexA(L.glow, 0.5 + 0.5 * cg); disc(g, 0, 0, r * 0.25); disc(g, r * 2.0, 0, r * (0.08 + 0.2 * cg));
       }
       if (u.shMax && u.sh > 0) { g.strokeStyle = 'rgba(255,210,122,' + (0.25 + 0.5 * u.sh / u.shMax) + ')'; g.lineWidth = ol * 1.2; ring(g, 0, 0, r * 1.6); }
+    } else if (f === 'bloom') {
+      if (k === 'fighter') {      /* a thorn dart: a leaf hull with a midrib, leaf wings swept back, thorns down both edges */
+        g.fillStyle = shade(L.body, 1.3);
+        for (i = -1; i <= 1; i += 2) { g.beginPath(); g.ellipse(-r * 0.35, i * r * 0.55, r * 0.72, r * 0.26, i * 0.55, 0, 6.283); g.fill(); g.stroke(); }
+        g.fillStyle = L.body; g.beginPath(); g.ellipse(0, 0, r * 1.2, r * 0.42, 0, 0, 6.283); g.fill(); g.stroke();
+        g.strokeStyle = hexA(L.edge, 0.6); g.beginPath(); g.moveTo(-r * 1.1, 0); g.lineTo(r * 1.1, 0); g.stroke();
+        g.fillStyle = '#c8d870'; for (i = -1; i <= 1; i += 2) for (var tj = 0; tj < 3; tj++) { var tx3 = -r * 0.6 + tj * r * 0.5; poly(g, [tx3, i * r * 0.36, tx3 - r * 0.22, i * r * 0.62, tx3 + r * 0.08, i * r * 0.38]); g.fill(); }
+        g.fillStyle = L.glow; disc(g, r * 1.1, 0, r * 0.12);
+        gun();
+      } else if (k === 'latcher') {      /* a root pod: a husk that reaches ahead with roots to take hold */
+        g.strokeStyle = '#6a4428'; g.lineWidth = ol * 1.8;
+        for (i = 0; i < 4; i++) { var ra3 = -0.9 + i * 0.6 + (u.latched >= 0 ? 0 : Math.sin(time * 3 + i) * 0.12); g.beginPath(); g.moveTo(Math.cos(ra3) * r * 0.6, Math.sin(ra3) * r * 0.6); g.quadraticCurveTo(Math.cos(ra3) * r * 1.2, Math.sin(ra3 + 0.3) * r * 1.2, Math.cos(ra3) * r * 1.65, Math.sin(ra3) * r * 1.4); g.stroke(); g.fillStyle = L.glow; disc(g, Math.cos(ra3) * r * 1.65, Math.sin(ra3) * r * 1.4, r * 0.1); }
+        g.lineWidth = ol; g.strokeStyle = L.edge; g.fillStyle = L.body; disc(g, 0, 0, r * 0.85); ring(g, 0, 0, r * 0.85);
+        g.fillStyle = shade(L.body, 1.3); disc(g, -r * 0.2, -r * 0.15, r * 0.35);
+        g.fillStyle = L.edge; disc(g, r * 0.25, 0, r * 0.2);
+      } else {      /* a bramble spire: a thorny spindle with a flower gun at the bow */
+        g.lineWidth = ol * 1.3;
+        poly(g, [r * 1.3, 0, r * 0.4, -r * 0.5, -r * 1.0, -r * 0.42, -r * 1.4, 0, -r * 1.0, r * 0.42, r * 0.4, r * 0.5]); g.fill(); g.stroke();
+        g.lineWidth = ol; g.fillStyle = '#c8d870';
+        for (i = 0; i < 4; i++) { var bx2 = -r * 0.9 + i * r * 0.5; poly(g, [bx2, -r * 0.45, bx2 - r * 0.25, -r * 0.85, bx2 + r * 0.12, -r * 0.47]); g.fill(); g.stroke(); poly(g, [bx2, r * 0.45, bx2 - r * 0.25, r * 0.85, bx2 + r * 0.12, r * 0.47]); g.fill(); g.stroke(); }
+        g.strokeStyle = hexA(L.edge, 0.6); g.beginPath(); g.moveTo(-r * 1.3, 0); g.lineTo(r * 0.4, 0); g.stroke();
+        g.save(); g.translate(r * 0.45, 0); weapon('bloom', L, r * 1.2, r * 0.42, ch, st.fl, ol); g.restore();
+      }
+    } else if (f === 'ashen') {
+      if (k === 'fighter') {      /* a cinder lancer: a heavy arrowhead, an armored spine with an ember seam, two engines */
+        poly(g, [r * 1.4, 0, r * 0.1, -r * 0.72, -r * 1.0, -r * 0.8, -r * 0.75, 0, -r * 1.0, r * 0.8, r * 0.1, r * 0.72]); g.fill(); g.stroke();
+        g.fillStyle = '#2a201c'; poly(g, [r * 0.7, 0, -r * 0.1, -r * 0.42, -r * 0.6, -r * 0.4, -r * 0.6, r * 0.4, -r * 0.1, r * 0.42]); g.fill(); g.stroke();
+        g.strokeStyle = hexA(L.glow, 0.6 + 0.3 * Math.sin(time * 6 + u.id)); g.beginPath(); g.moveTo(-r * 0.55, 0); g.lineTo(r * 0.6, 0); g.stroke();
+        g.fillStyle = L.glow; disc(g, -r * 0.95, -r * 0.5, r * 0.13); disc(g, -r * 0.95, r * 0.5, r * 0.13);
+        gun();
+      } else if (k === 'latcher') {      /* a boarding brand: a wedge pushing a white-hot branding plate */
+        g.fillStyle = '#4a3a34'; poly(g, [r * 0.9, -r * 0.75, r * 1.25, -r * 0.75, r * 1.25, r * 0.75, r * 0.9, r * 0.75]); g.fill(); g.stroke();
+        g.fillStyle = hexA(L.glow, 0.6 + 0.4 * Math.sin(time * 10 + u.id)); g.fillRect(r * 1.25, -r * 0.6, r * 0.18, r * 1.2);
+        g.fillStyle = L.body; poly(g, [r * 0.9, -r * 0.55, r * 0.9, r * 0.55, -r, r * 0.75, -r * 1.1, 0, -r, -r * 0.75]); g.fill(); g.stroke();
+        g.fillStyle = L.glow; disc(g, -r * 0.85, 0, r * 0.16);
+      } else {      /* a furnace barge: a blocky hull with glowing vents and two furnace guns */
+        poly(g, [r * 1.05, -r * 0.6, r * 1.2, -r * 0.35, r * 1.2, r * 0.35, r * 1.05, r * 0.6, -r * 1.15, r * 0.72, -r * 1.3, r * 0.45, -r * 1.3, -r * 0.45, -r * 1.15, -r * 0.72]); g.fill(); g.stroke();
+        g.fillStyle = '#2a201c'; g.fillRect(-r * 1.0, -r * 0.5, r * 0.6, r * 1.0); g.strokeRect(-r * 1.0, -r * 0.5, r * 0.6, r * 1.0);
+        g.fillStyle = hexA(L.glow, 0.45 + 0.4 * Math.sin(time * 5 + u.id)); for (i = 0; i < 3; i++) g.fillRect(-r * 0.9, -r * 0.35 + i * r * 0.28, r * 0.4, r * 0.1);
+        g.fillStyle = L.edge; g.fillRect(-r * 0.3, -r * 0.66, r * 1.0, r * 0.07); g.fillRect(-r * 0.3, r * 0.59, r * 1.0, r * 0.07);
+        var nb2 = (u.o && u.o.bands) || 1;
+        for (i = 0; i < nb2; i++) { g.save(); g.translate(-r * 0.1, nb2 > 1 ? (i ? 1 : -1) * r * 0.32 : 0); weapon('ashen', L, r * 1.35, r * 0.38, ch, st.fl, ol); g.restore(); }
+      }
     } else {
       if (k === 'fighter') {
         poly(g, [r * 1.4, 0, 0, -r * 0.8, -r, 0, 0, r * 0.8]); g.fill(); g.stroke();
@@ -954,6 +1031,22 @@ function drawCapital(s, u, f, L, r, ol, st, ch) {
     for (i = 0; i < 4; i++) { var sa = 0.785 + i * 1.5708; g.save(); g.rotate(sa); poly(g, [r * 0.82, -r * 0.08, r * 1.35, 0, r * 0.82, r * 0.08]); g.fill(); g.stroke(); g.restore(); }
     g.fillStyle = hexA(L.glow, 0.6 + 0.3 * Math.sin(time * 3)); disc(g, 0, 0, r * 0.2);
     if (u.shMax && u.sh > 0) { g.strokeStyle = 'rgba(255,210,122,' + (0.25 + 0.5 * u.sh / u.shMax) + ')'; g.lineWidth = ol * 1.5; ring(g, 0, 0, r * 1.6); g.lineWidth = ol; }
+  } else if (f === 'bloom') {      /* the Worldseed: a great husk of plates round a pink heart, roots trailing behind */
+    g.strokeStyle = '#5a3a22'; g.lineWidth = ol * 3;
+    for (i = 0; i < 4; i++) { var rty = (i - 1.5) * r * 0.22, wv2 = Math.sin(time * 1.5 + i) * r * 0.08; g.beginPath(); g.moveTo(-r * 1.2, rty); g.quadraticCurveTo(-r * 1.55, rty + wv2, -r * 1.85, rty * 1.6 + wv2); g.stroke(); }
+    g.strokeStyle = L.edge; g.lineWidth = ol * 1.4; g.fillStyle = L.body;
+    g.beginPath(); g.ellipse(0, 0, r * 1.4, r * 0.78, 0, 0, 6.283); g.fill(); g.stroke();
+    g.fillStyle = shade(L.body, 1.25); g.lineWidth = ol;
+    for (i = 0; i < 5; i++) { var pq = -r * 0.9 + i * r * 0.42; g.beginPath(); g.ellipse(pq, 0, r * 0.2, r * 0.78 * Math.sqrt(Math.max(0, 1 - Math.pow(pq / (r * 1.4), 2))) * 0.88, 0, 0, 6.283); g.fill(); g.stroke(); }
+    g.fillStyle = hexA(L.edge, 0.5 + 0.3 * Math.sin(time * 2)); disc(g, r * 0.2, 0, r * 0.22);
+    g.fillStyle = hexA(L.glow, 0.75); disc(g, r * 0.2, 0, r * 0.08);
+  } else if (f === 'ashen') {      /* the Pyre carrier: an iron slab with plate on its back, furnace vents and a flight deck */
+    poly(g, [r * 1.5, -r * 0.2, r * 1.3, -r * 0.6, -r * 1.25, -r * 0.68, -r * 1.45, -r * 0.4, -r * 1.45, r * 0.4, -r * 1.25, r * 0.68, r * 1.3, r * 0.6, r * 1.5, r * 0.2]); g.fill(); g.stroke();
+    g.fillStyle = '#2a201c'; g.lineWidth = ol;
+    for (i = 0; i < 4; i++) { g.fillRect(-r * 1.05 + i * r * 0.55, -r * 0.55, r * 0.45, r * 0.32); g.strokeRect(-r * 1.05 + i * r * 0.55, -r * 0.55, r * 0.45, r * 0.32); }
+    g.fillStyle = '#4a3a34'; g.fillRect(-r * 1.2, r * 0.1, r * 2.4, r * 0.1);
+    g.fillStyle = hexA(L.glow, 0.5 + 0.4 * Math.sin(time * 4)); for (i = 0; i < 5; i++) g.fillRect(-r * 0.95 + i * r * 0.45, -r * 0.13, r * 0.18, r * 0.08);
+    g.fillStyle = L.edge; g.fillRect(-r * 1.25, r * 0.52, r * 2.45, r * 0.04);
   } else {
     g.fillStyle = shade(L.body, 1.2);
     for (i = -1; i <= 1; i += 2) { poly(g, [r * 0.5, i * r * 0.15, -r * 0.6, i * r * 0.85, -r * 0.95, i * r * 0.7, -r * 0.3, i * r * 0.1]); g.fill(); g.stroke(); }
@@ -980,7 +1073,7 @@ function drawCapital(s, u, f, L, r, ol, st, ch) {
 }
 /* an escort gunship: swept wings, a canopy, an amber band and a chin turret on the nose that tracks what it is shooting at */
 function drawEscort(s, u) {
-  var k = ck, ol = 1.15 / sc / k, ua = u.a || 0, e = esc[u.id], tg = u.tgt, want = ua, i;
+  var k = ck, ol = 1.15 / sc / k, ua = u.a || 0, e = esc[u.id], tg = u.tgt, want = ua, i, wg = u.k === 'wing';
   if (!e) e = esc[u.id] = { a: ua, fl: 0 };
   if (tg && tg.alive && !tg.hidden && hyp(tg.x - u.x, tg.y - u.y) < ST.escR + 80) want = Math.atan2(tg.y - u.y, tg.x - u.x);
   e.a += angD(want - e.a) * Math.min(1, ddt * 12); e.fl -= ddt;
@@ -991,11 +1084,11 @@ function drawEscort(s, u) {
     eg.addColorStop(0, 'rgba(190,232,255,0.95)'); eg.addColorStop(1, 'rgba(90,150,255,0)');
     g.fillStyle = eg; g.beginPath(); g.moveTo(-10.5, i * 2.4 - 1.3); g.lineTo(-10.5 - pl, i * 2.4); g.lineTo(-10.5, i * 2.4 + 1.3); g.closePath(); g.fill();
   }
-  g.fillStyle = '#3d5b82'; g.strokeStyle = '#d6e6ff'; g.lineWidth = ol;
+  g.fillStyle = wg ? '#6b6a48' : '#3d5b82'; g.strokeStyle = wg ? '#ffe0a0' : '#d6e6ff'; g.lineWidth = ol;
   for (i = -1; i <= 1; i += 2) { poly(g, [3, i * 4, -5, i * 11.5, -9.5, i * 11.5, -7.5, i * 4]); g.fill(); g.stroke(); }
   g.fillStyle = '#ffb347'; disc(g, -8, -11.5, 1); disc(g, -8, 11.5, 1);
-  g.fillStyle = '#8fb1da'; poly(g, [15, 0, 6, -4.2, -6, -5, -10.5, -3.2, -10.5, 3.2, -6, 5, 6, 4.2]); g.fill(); g.stroke();
-  g.fillStyle = '#5d7fa8'; poly(g, [6, -1.4, -8, -2, -8, 2, 6, 1.4]); g.fill();
+  g.fillStyle = wg ? '#a8a27a' : '#8fb1da'; poly(g, [15, 0, 6, -4.2, -6, -5, -10.5, -3.2, -10.5, 3.2, -6, 5, 6, 4.2]); g.fill(); g.stroke();
+  g.fillStyle = wg ? '#55583a' : '#5d7fa8'; poly(g, [6, -1.4, -8, -2, -8, 2, 6, 1.4]); g.fill();
   g.fillStyle = '#ffb347'; poly(g, [3.6, -4.3, 5.2, -4.1, 5.2, 4.1, 3.6, 4.3]); g.fill();
   g.fillStyle = '#bff4ff'; g.beginPath(); g.ellipse(0, 0, 2.8, 1.5, 0, 0, 6.283); g.fill();
   g.save(); g.translate(8.5, 0); g.rotate(e.a - ua);
@@ -1005,6 +1098,7 @@ function drawEscort(s, u) {
   g.restore();
   g.restore();
   if (u.hp < u.max) { var by = u.y - 19 * k; g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(u.x - 10, by, 20, 3); g.fillStyle = '#6fd69a'; g.fillRect(u.x - 10, by, 20 * u.hp / u.max, 3); }
+  if (wg && u.lifeMax) { var lby = u.y - 15 * k; g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(u.x - 10, lby, 20, 2); g.fillStyle = '#ffb347'; g.fillRect(u.x - 10, lby, 20 * Math.max(0, u.life / u.lifeMax), 2); }
 }
 /* a turn the short way round */
 function angD(d) { return ((d + Math.PI) % 6.2832 + 6.2832) % 6.2832 - Math.PI; }
@@ -1025,7 +1119,7 @@ function pdFire(c, tx, ty) {
 }
 function escFire(s, id, tx, ty) {
   var u = null, i;
-  for (i = 0; i < s.units.length; i++) if (s.units[i].id === id && s.units[i].k === 'escort') { u = s.units[i]; break; }
+  for (i = 0; i < s.units.length; i++) if (s.units[i].id === id && (s.units[i].k === 'escort' || s.units[i].k === 'wing')) { u = s.units[i]; break; }
   if (!u) return null;
   var ua = u.a || 0, e = esc[u.id] || (esc[u.id] = { a: ua, fl: 0 }), px = u.x + Math.cos(ua) * 8.5 * ck, py = u.y + Math.sin(ua) * 8.5 * ck, a = Math.atan2(ty - py, tx - px);
   e.a = a; e.fl = 0.06;

@@ -527,7 +527,7 @@ Game.newGame = function (seed) {
     roster: [], pool: [], ups: {}, cup: {}, fevo: {}, gearShelf: [], unlocked: { lance: 1, strafe: 1, reinforce: 1 }, slots: ['lance', 'strafe', 'reinforce'],
     done: {}, weather: {}, world: 0, won: false, memorial: [],
     fails: {}, last: {}, augStock: {}, diff: 'normal', bonds: {}, streak: 0, offV: 2,
-    logs: {}, adapt: {}, wv: 2,      /* recovered zone logs, what each faction has adapted to, the eight-world campaign */
+    logs: {}, adapt: {}, wv: 3,      /* recovered zone logs, what each faction has adapted to, the ten-world campaign */
     stats: { drops: 0, wins: 0, kills: 0, kia: 0 }
   };
   D.START_ROSTER.forEach(function (cls) { G.roster.push(Game.newTrooper(G, cls, 1)); });
@@ -1326,24 +1326,24 @@ Game.hints = function (t, z, wxKey, fk) {
   if (tr.ignore && (m.range > mb.range + 0.01 || m.spd > mb.spd + 0.01 || m.acc > mb.acc + 0.01 || m.rate > mb.rate + 0.01 || (wx.dot && tr.ignore.indexOf(wxKey) >= 0))) good.push(tr.name);
   switch (t.cls) {
     case 'flamer':
-      if (fk === 'brood') good.push('Burns swarms'); if (fire > 1) good.push('Fire burns hotter');
-      if (fire < 1) bad.push('Weather damps fire'); if (fk === 'veiled') bad.push('Shields shrug off fire'); if (fk === 'choir') bad.push('Armor shrugs off fire'); if (wx.flame) bad.push('Gale cuts flame range');
+      if (fk === 'brood') good.push('Burns swarms'); if (fk === 'bloom') good.push('Burns the growth'); if (fire > 1) good.push('Fire burns hotter');
+      if (fire < 1) bad.push('Weather damps fire'); if (fk === 'veiled') bad.push('Shields shrug off fire'); if (fk === 'choir') bad.push('Armor shrugs off fire'); if (fk === 'ashen') bad.push('The Legion walks through fire'); if (wx.flame) bad.push('Gale cuts flame range');
       break;
     case 'sniper':
       if (m.range < 0.8) bad.push('Sight lines cut'); else if (m.range >= 1.1) good.push('Long sight lines');
-      if (fk === 'severed' || fk === 'choir') good.push('Priority targets here'); if (fk === 'brood') bad.push('Too many small targets');
+      if (fk === 'severed' || fk === 'choir' || fk === 'ashen') good.push('Priority targets here'); if (fk === 'brood' || fk === 'bloom') bad.push('Too many small targets');
       break;
     case 'engineer': if (fk === 'veiled') good.push('Strips shields'); if (fk === 'choir') good.push('Fries machines'); if ((z.type === 'hold' || z.type === 'endless')) good.push('Sentries hold ground'); break;
-    case 'heavy': if (fk === 'choir') good.push('Armor piercing'); if ((z.type === 'hold' || z.type === 'endless')) good.push('Holds a line'); break;
-    case 'vanguard': if (fk === 'brood') good.push('Holds the swarm'); if (fk === 'choir' || fk === 'severed') bad.push('Shot before closing'); break;
-    case 'grenadier': if (z.type === 'demolish') good.push('Cracks structures'); if (fk === 'choir') good.push('Explosives beat armor'); if (wx.lobScatter) bad.push('Shells wander in a gale'); break;
+    case 'heavy': if (fk === 'choir' || fk === 'ashen') good.push('Armor piercing'); if ((z.type === 'hold' || z.type === 'endless')) good.push('Holds a line'); break;
+    case 'vanguard': if (fk === 'brood' || fk === 'bloom') good.push('Holds the swarm'); if (fk === 'choir' || fk === 'severed') bad.push('Shot before closing'); break;
+    case 'grenadier': if (z.type === 'demolish') good.push('Cracks structures'); if (fk === 'choir' || fk === 'ashen') good.push('Explosives beat armor'); if (wx.lobScatter) bad.push('Shells wander in a gale'); break;
     case 'scout': if (wx.range && wx.range < 1) good.push('Halves the range penalty'); if (wx.scatter || wx.orbScatter) good.push('Steadies call-ins'); if (z.type === 'boss') good.push('Marks the target'); break;
     case 'medic': if (env.hazard === 'toxic' || wx.dot) good.push('Halves toxic and acid'); if ((z.type === 'hold' || z.type === 'endless') || z.type === 'boss') good.push('Long fight'); break;
-    case 'rifle': if (fk === 'choir') bad.push('Weak against armor'); break;
+    case 'rifle': if (fk === 'choir' || fk === 'ashen') bad.push('Weak against armor'); break;
     case 'walker': if (z.type === 'boss' || fk === 'choir') good.push('Heavy firepower'); break;
-    case 'psychic': if (fk === 'veiled') good.push('Rips shields'); if (fk === 'brood') good.push('Stuns the swarm'); if (fk === 'severed' || fk === 'choir') good.push('Turns their elites'); break;
-    case 'rigger': if ((z.type === 'hold' || z.type === 'endless')) good.push('Drones hold ground'); if (fk === 'brood') good.push('Drones draw the bites'); if (fk === 'veiled') bad.push('Light rounds on shields'); break;
-    case 'jumper': if (fk === 'severed' || fk === 'choir') good.push('Reaches the gunners'); if (z.type === 'demolish') good.push('Jumps the defenders'); if (fk === 'brood') bad.push('Lands in the swarm'); break;
+    case 'psychic': if (fk === 'veiled') good.push('Rips shields'); if (fk === 'brood' || fk === 'bloom') good.push('Stuns the swarm'); if (fk === 'severed' || fk === 'choir' || fk === 'ashen') good.push('Turns their elites'); break;
+    case 'rigger': if ((z.type === 'hold' || z.type === 'endless')) good.push('Drones hold ground'); if (fk === 'brood' || fk === 'bloom') good.push('Drones draw the bites'); if (fk === 'veiled') bad.push('Light rounds on shields'); break;
+    case 'jumper': if (fk === 'severed' || fk === 'choir' || fk === 'ashen') good.push('Reaches the gunners'); if (z.type === 'demolish') good.push('Jumps the defenders'); if (fk === 'brood' || fk === 'bloom') bad.push('Lands in the swarm'); break;
   }
   return { good: good, bad: bad };
 };
@@ -1366,7 +1366,9 @@ var FAC_PLAN = {
   brood:   { ai: 'melee', aug: ['gravity', 'aegis', 'nanite'] },
   severed: { ai: 'ranged', aug: ['aegis', 'oracle', 'plating'] },
   choir:   { ai: 'ranged', aug: ['arc', 'plating', 'oracle'] },
-  veiled:  { ai: 'blink', aug: ['arc', 'rally', 'aegis'] }
+  veiled:  { ai: 'blink', aug: ['arc', 'rally', 'aegis'] },
+  bloom:   { ai: 'melee', aug: ['gravity', 'aegis', 'nanite'] },
+  ashen:   { ai: 'melee', aug: ['aegis', 'plating', 'rally'] }
 };
 var FIT_ORDER = ['pod5', 'plate1', 'arm1', 'uplink', 'pod6', 'primed', 'medbay', 'plate2', 'arm2', 'reserve3', 'slot4', 'shock', 'target'];
 function pct(f) { return Math.round(f * 100) + '%'; }
@@ -1554,6 +1556,12 @@ Game.parse = function (s) {
       if (G.won && !G.skirmish && (G.world || 0) <= gi && Game.worldDone(G, gi)) { G.won = false; G.world = gi + 1; G.opened = D.WORLDS[gi + 1].name; }
       G.wv = 2;
     }
+    if (G.wv < 3) {
+      /* a campaign won when the Null Reach was the last world: two signals past the sector edge, and Thornfall opens */
+      var ni = D.WORLDS.findIndex(function (w) { return w.id === 'nullreach'; });
+      if (G.won && !G.skirmish && (G.world || 0) <= ni && Game.worldDone(G, ni)) { G.won = false; G.world = ni + 1; G.opened = D.WORLDS[ni + 1].name; }
+      G.wv = 3;
+    }
     /* a save from before attributes and feats: everyone gains theirs, with every point and feat for their level to choose */
     G.roster.concat(G.pool || []).forEach(function (t) { Game.enrich(t); while (t.lvl < D.LVL_MAX && t.xp >= T.xpLvl[t.lvl] && t.price === undefined) t.lvl++; });
     if (!D.DIFF[G.diff]) G.diff = 'normal';
@@ -1574,8 +1582,8 @@ Game.tourOf = function (G) { return (G && G.tour) || 1; };
 /* tiers added to every zone: none on the first tour, 6 on the second, and 3 more on each tour after that */
 Game.tourAdd = function (n) { return n > 1 ? 3 * n : 0; };
 Game.tier = function (G, z) {
-  var t = z.tier + Game.tourAdd(Game.tourOf(G));
-  if (t > T.tourSoft) t = Math.max(z.tier, Math.round(T.tourSoft + (t - T.tourSoft) * T.tourSoftRate));      /* past tier 16 a tour climbs half as fast */
+  var t = z.tier + Game.tourAdd(Game.tourOf(G)), soft = Math.max(z.tier, T.tourSoft);
+  if (t > soft) t = soft + Math.round((t - soft) * T.tourSoftRate);      /* past tier 16 a tour climbs half as fast, so a zone past 16 still climbs */
   return t;
 };
 /* for an endless drop this is the pay for each wave beaten */
@@ -1662,7 +1670,9 @@ var PV_PACK = {      /* the pack each faction sends against a preview, and how m
   brood: [['skitter', 6], ['spitter', 3], ['brute', 1]],
   severed: [['militia', 5], ['gunner', 2], ['rocketeer', 1], ['technical', 1]],
   choir: [['drone', 4], ['roller', 2], ['longshot', 1], ['bulwark', 1]],
-  veiled: [['wisp', 6], ['lancer', 2], ['warden', 1]]
+  veiled: [['wisp', 6], ['lancer', 2], ['warden', 1]],
+  bloom: [['creeper', 5], ['thorn', 2], ['barkhulk', 1]],
+  ashen: [['legionary', 4], ['torch', 2], ['ember', 1], ['shieldbearer', 1]]
 };
 function pvExt(a, b) { var o = {}, k; for (k in a || {}) o[k] = a[k]; for (k in b || {}) o[k] = b[k]; return o; }
 function pvUp1(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }

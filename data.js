@@ -32,6 +32,7 @@ D.TUNE = {
   budgetBase: 20, budgetTier: 9, budgetThreat: 2,
   enemyHp: 1.8, enemyDmg: 0.5, bossHp: 1.48, bossDmg: 0.465,
   hpTier: 0.063, dmgTier: 0.045,
+  allyTier: 0.06,          // Colonial Guard health and damage a tier, so the garrison keeps up with the fight
   lvlHp: 0.01, lvlDmg: 0.005,      // the rest of a level comes from attribute points and feats
   xpDeploy: 15, xpKill: 2, xpKillCap: 24, xpWin: 20,
   xpHeal: 1 / 16, xpHealCap: 30, xpRevive: 12,   /* one point per 16 health restored to another trooper, and a flat bonus per revive */
@@ -305,6 +306,8 @@ D.TRAITS = {
   scrapper:  { name: 'Scrapper', text: '+20% damage against the Rust Choir.', vs: 'choir' },
   manhunter: { name: 'Manhunter', text: '+20% damage against the Severed.', vs: 'severed' },
   voidproof: { name: 'Voidproof', text: '+20% damage against the Veiled.', vs: 'veiled' },
+  woodcutter:{ name: 'Woodcutter', text: '+20% damage against the Overgrowth.', vs: 'bloom' },
+  ashbreaker:{ name: 'Ashbreaker', text: '+20% damage against the Ashen Legion.', vs: 'ashen' },
   cold:      { name: 'Cold Blooded', text: 'Ignores blizzard and tundra penalties.', ignore: ['blizzard', 'tundra'] },
   sandrunner:{ name: 'Sandrunner', text: 'Ignores sandstorm and dune penalties.', ignore: ['sandstorm', 'dunes'] },
   nighteyes: { name: 'Night Eyes', text: 'Ignores fog and night penalties.', ignore: ['fog', 'night'] },
@@ -572,6 +575,7 @@ D.FACTIONS = {
       bloater:  { name: 'Bloater', hp: 50, armor: 'light', spd: 92, range: 10, dmg: 0, rate: 1, dtype: 'acid', ai: 'bomber', boom: { dmg: 46, rad: 62, dtype: 'acid' }, cost: 2, r: 11, w: 3, min: 2 },
       tunneler: { name: 'Tunneler', hp: 75, armor: 'light', spd: 95, range: 15, dmg: 15, rate: 1.1, dtype: 'melee', ai: 'burrow', cost: 3, r: 10, w: 3, min: 3, prio: 2 },
       brute:    { name: 'Carapace Brute', hp: 340, armor: 'armored', spd: 58, range: 20, dmg: 30, rate: 0.8, dtype: 'melee', ai: 'melee', cost: 6, r: 16, w: 2, min: 3 },
+      lurker:   { name: 'Spine Lurker', hp: 48, armor: 'light', spd: 60, range: 400, dmg: 26, rate: 0.35, dtype: 'pierce', ai: 'sniper', cost: 3, r: 9, w: 2, min: 2, prio: 3 },
       mutagen:  { name: 'Mutagen', hp: 130, armor: 'light', spd: 62, range: 210, dmg: 10, rate: 0.8, dtype: 'acid', ai: 'catalyst', lob: 1, aoe: 22, evoAura: 170, cost: 4, r: 11, w: 1, min: 9, prio: 3 },
       hive:     { name: 'Hive Spire', hp: 460, armor: 'struct', spd: 0, range: 0, dmg: 0, rate: 0, dtype: 'melee', ai: 'struct', spawn: { unit: 'skitter', every: 5.5, cap: 5 }, cost: 5, r: 26 },
       matriarch:{ name: 'Brood Matriarch', hp: 2300, armor: 'armored', spd: 40, range: 30, dmg: 46, rate: 0.7, dtype: 'melee', ai: 'boss', aoe: 60, cost: 30, r: 34, boss: 1,
@@ -590,6 +594,7 @@ D.FACTIONS = {
       longshot: { name: 'Longshot', hp: 44, armor: 'armored', spd: 55, range: 430, dmg: 32, rate: 0.3, dtype: 'pierce', ai: 'sniper', cost: 3, r: 8, w: 3, min: 2, prio: 3 },
       mortar:   { name: 'Mortar Platform', hp: 120, armor: 'armored', spd: 0, range: 540, dmg: 30, rate: 0.22, dtype: 'explosive', ai: 'artillery', aoe: 52, cost: 4, r: 13, w: 2, min: 3, prio: 3 },
       bulwark:  { name: 'Bulwark', hp: 210, shield: 160, armor: 'armored', spd: 50, range: 255, dmg: 22, rate: 0.6, dtype: 'explosive', ai: 'ranged', aoe: 24, cost: 6, r: 15, w: 2, min: 3 },
+      welder:   { name: 'Welder Drone', hp: 60, armor: 'armored', spd: 78, range: 150, dmg: 0, rate: 1, dtype: 'kinetic', ai: 'healer', heal: 13, cost: 3, r: 8, w: 2, min: 2, prio: 3 },
       refit:    { name: 'Refit Node', hp: 150, armor: 'armored', spd: 52, range: 235, dmg: 8, rate: 1, dtype: 'kinetic', ai: 'catalyst', evoAura: 170, cost: 4, r: 11, w: 1, min: 9, prio: 3 },
       fabricator:{ name: 'Fabricator', hp: 540, armor: 'struct', spd: 0, range: 0, dmg: 0, rate: 0, dtype: 'kinetic', ai: 'struct', spawn: { unit: 'drone', every: 7.5, cap: 4 }, cost: 5, r: 28 },
       colossus: { name: 'Kiln Colossus', hp: 2000, shield: 400, armor: 'armored', spd: 34, range: 300, dmg: 34, rate: 0.5, dtype: 'explosive', ai: 'boss', aoe: 45, cost: 30, r: 36, boss: 1,
@@ -608,6 +613,7 @@ D.FACTIONS = {
       rocketeer:{ name: 'Rocket Team', hp: 50, armor: 'light', spd: 66, range: 330, dmg: 36, rate: 0.3, dtype: 'explosive', ai: 'ranged', lob: 1, aoe: 44, cost: 3, r: 8, w: 3, min: 2, prio: 3 },
       sawbones: { name: 'Sawbones', hp: 55, armor: 'light', spd: 80, range: 150, dmg: 0, rate: 1, dtype: 'kinetic', ai: 'healer', heal: 12, cost: 3, r: 8, w: 2, min: 2, prio: 3 },
       technical:{ name: 'Gun Truck', hp: 270, armor: 'armored', spd: 105, range: 250, dmg: 7, rate: 4, dtype: 'kinetic', ai: 'ranged', cost: 6, r: 16, w: 2, min: 3 },
+      saboteur: { name: 'Saboteur', hp: 46, armor: 'light', spd: 120, range: 10, dmg: 0, rate: 1, dtype: 'explosive', ai: 'bomber', boom: { dmg: 52, rad: 60, dtype: 'explosive' }, cost: 2.5, r: 8, w: 3, min: 2 },
       armorer:  { name: 'Armorer', hp: 110, armor: 'light', spd: 66, range: 225, dmg: 9, rate: 1, dtype: 'kinetic', ai: 'catalyst', evoAura: 170, cost: 4, r: 9, w: 1, min: 9, prio: 3 },
       bunker:   { name: 'Bunker', hp: 620, armor: 'struct', spd: 0, range: 290, dmg: 7, rate: 3.5, dtype: 'kinetic', ai: 'struct', spawn: { unit: 'militia', every: 10, cap: 3 }, cost: 6, r: 28 },
       crawler:  { name: "Warlord's Crawler", hp: 3200, armor: 'armored', spd: 36, range: 340, dmg: 55, rate: 0.35, dtype: 'explosive', ai: 'boss', aoe: 50, cost: 30, r: 36, boss: 1,
@@ -626,14 +632,54 @@ D.FACTIONS = {
       phantom:  { name: 'Phantom', hp: 62, shield: 20, armor: 'light', spd: 110, range: 16, dmg: 24, rate: 1.2, dtype: 'melee', ai: 'blink', cost: 4, r: 9, w: 3, min: 2, prio: 2 },
       caller:   { name: 'Stormcaller', hp: 60, shield: 40, armor: 'light', spd: 50, range: 480, dmg: 30, rate: 0.25, dtype: 'energy', ai: 'artillery', aoe: 46, cost: 4, r: 9, w: 2, min: 3, prio: 3 },
       warden:   { name: 'Warden', hp: 170, shield: 220, armor: 'armored', spd: 52, range: 200, dmg: 10, rate: 1, dtype: 'energy', ai: 'ranged', aura: 130, cost: 5, r: 14, w: 2, min: 3, prio: 2 },
+      mirage:   { name: 'Mirage', hp: 30, shield: 30, armor: 'light', spd: 140, range: 10, dmg: 0, rate: 1, dtype: 'energy', ai: 'bomber', boom: { dmg: 40, rad: 64, dtype: 'energy' }, cost: 2, r: 8, w: 3, min: 2 },
       shaper:   { name: 'Shaper', hp: 60, shield: 70, armor: 'light', spd: 72, range: 245, dmg: 12, rate: 0.8, dtype: 'energy', ai: 'catalyst', evoAura: 170, cost: 4, r: 10, w: 1, min: 9, prio: 3 },
       rift:     { name: 'Rift', hp: 400, shield: 220, armor: 'struct', spd: 0, range: 0, dmg: 0, rate: 0, dtype: 'energy', ai: 'struct', spawn: { unit: 'wisp', every: 4.5, cap: 6 }, cost: 5, r: 26 },
       eidolon:  { name: 'The Eidolon', hp: 3000, shield: 900, armor: 'light', spd: 60, range: 320, dmg: 30, rate: 0.9, dtype: 'energy', ai: 'boss', cost: 30, r: 30, boss: 1,
         specials: [{ k: 'spawn', unit: 'wisp', n: 3, cd: 9 }, { k: 'nova', cd: 10, dmg: 60, rad: 115, dtype: 'energy' }, { k: 'blink', cd: 8 }] }
     }
+  },
+  bloom: {
+    budget: 1.2,
+    name: 'The Overgrowth', short: 'Overgrowth', color: '#4f9a3a', accent: '#f2a0d0',
+    text: 'Engineered growth from an old seed world that never stopped spreading. It roots, it creeps, and it grows back.',
+    tips: 'Fire burns it out: Flamers, napalm and flame turrets earn their seat. Kill the Sap Tenders and the Heart Trees first or it all grows back. Rain, marsh and jungle do not slow it.',
+    ignore: ['rain', 'marsh', 'jungle'], struct: 'heart', boss: 'elder',
+    units: {
+      creeper:  { name: 'Creeper', hp: 34, armor: 'light', spd: 105, range: 14, dmg: 8, rate: 1.2, dtype: 'melee', ai: 'melee', cost: 1, r: 8, w: 10, min: 1 },
+      thorn:    { name: 'Thornspitter', hp: 60, armor: 'light', spd: 45, range: 260, dmg: 11, rate: 0.9, dtype: 'pierce', ai: 'ranged', cost: 2, r: 10, w: 5, min: 1 },
+      seedpod:  { name: 'Seed Pod', hp: 40, armor: 'light', spd: 80, range: 10, dmg: 0, rate: 1, dtype: 'acid', ai: 'bomber', boom: { dmg: 40, rad: 70, dtype: 'acid' }, cost: 2, r: 10, w: 3, min: 2 },
+      strangler:{ name: 'Root Strangler', hp: 95, armor: 'light', spd: 70, range: 18, dmg: 18, rate: 1, dtype: 'melee', ai: 'burrow', cost: 3, r: 10, w: 3, min: 2, prio: 2 },
+      barkhulk: { name: 'Bark Hulk', hp: 420, armor: 'armored', spd: 46, range: 22, dmg: 32, rate: 0.7, dtype: 'melee', ai: 'melee', aoe: 30, cost: 6, r: 17, w: 2, min: 3 },
+      tender:   { name: 'Sap Tender', hp: 70, armor: 'light', spd: 60, range: 160, dmg: 0, rate: 1, dtype: 'acid', ai: 'healer', heal: 14, cost: 3, r: 9, w: 2, min: 2, prio: 3 },
+      pollen:   { name: 'Pollen Heart', hp: 140, armor: 'light', spd: 50, range: 220, dmg: 10, rate: 0.8, dtype: 'acid', ai: 'catalyst', lob: 1, aoe: 24, evoAura: 170, cost: 4, r: 11, w: 1, min: 9, prio: 3 },
+      heart:    { name: 'Heart Tree', hp: 600, armor: 'struct', spd: 0, range: 0, dmg: 0, rate: 0, dtype: 'melee', ai: 'struct', spawn: { unit: 'creeper', every: 6, cap: 5 }, cost: 5, r: 28 },
+      elder:    { name: 'The Elder Bough', hp: 3400, armor: 'armored', spd: 26, range: 260, dmg: 40, rate: 0.5, dtype: 'pierce', ai: 'boss', aoe: 40, cost: 30, r: 38, boss: 1,
+        specials: [{ k: 'spawn', unit: 'creeper', n: 3, cd: 9 }, { k: 'volley', n: 4, cd: 7, dmg: 28, rad: 42, dtype: 'acid' }] }
+    }
+  },
+  ashen: {
+    budget: 0.7,
+    name: 'The Ashen Legion', short: 'Ashen Legion', color: '#b8442a', accent: '#ffb03a',
+    text: 'A war legion out of a world that burned and never stopped. Armored ranks, flame troops and fire shells.',
+    tips: 'Armor piercing, explosives and energy cut through their plate; fire barely warms it. Keep out of the Torchbearers\' reach and kill the Pyre Priests first. Heat, ash and ashfall do not slow them.',
+    ignore: ['heat', 'ashfall', 'ash'], struct: 'forge', boss: 'titan',
+    units: {
+      legionary:   { name: 'Legionary', hp: 70, armor: 'armored', spd: 80, range: 16, dmg: 11, rate: 1.1, dtype: 'melee', ai: 'melee', cost: 1.5, r: 8, w: 9, min: 1 },
+      torch:       { name: 'Torchbearer', hp: 80, armor: 'armored', spd: 70, range: 150, dmg: 5, rate: 4, dtype: 'fire', ai: 'ranged', cone: 0.45, burn: 4, cost: 3, r: 9, w: 4, min: 1 },
+      ember:       { name: 'Ember Runner', hp: 45, armor: 'light', spd: 135, range: 10, dmg: 0, rate: 1, dtype: 'fire', ai: 'bomber', boom: { dmg: 44, rad: 60, dtype: 'fire' }, cost: 2, r: 8, w: 4, min: 1 },
+      hunter:      { name: 'Ash Hunter', hp: 55, armor: 'light', spd: 60, range: 420, dmg: 30, rate: 0.32, dtype: 'pierce', ai: 'sniper', cost: 3, r: 8, w: 2, min: 2, prio: 3 },
+      shieldbearer:{ name: 'Shieldbearer', hp: 300, shield: 120, armor: 'armored', spd: 55, range: 20, dmg: 24, rate: 0.8, dtype: 'melee', ai: 'melee', cost: 6, r: 15, w: 2, min: 3 },
+      pyre:        { name: 'Pyre Mortar', hp: 110, armor: 'armored', spd: 40, range: 500, dmg: 26, rate: 0.25, dtype: 'fire', ai: 'artillery', aoe: 50, cost: 4, r: 12, w: 2, min: 3, prio: 3 },
+      priest:      { name: 'Pyre Priest', hp: 60, armor: 'light', spd: 70, range: 160, dmg: 0, rate: 1, dtype: 'fire', ai: 'healer', heal: 12, cost: 3, r: 9, w: 2, min: 2, prio: 3 },
+      herald:      { name: 'Forge Herald', hp: 120, armor: 'armored', spd: 55, range: 220, dmg: 10, rate: 0.9, dtype: 'fire', ai: 'catalyst', evoAura: 170, cost: 4, r: 11, w: 1, min: 9, prio: 3 },
+      forge:       { name: 'War Forge', hp: 580, armor: 'struct', spd: 0, range: 260, dmg: 9, rate: 1.5, dtype: 'fire', ai: 'struct', spawn: { unit: 'legionary', every: 8, cap: 4 }, cost: 6, r: 28 },
+      titan:       { name: 'The Pyre Titan', hp: 2800, armor: 'armored', spd: 38, range: 220, dmg: 40, rate: 0.6, dtype: 'fire', ai: 'boss', aoe: 55, cost: 30, r: 36, boss: 1,
+        specials: [{ k: 'spawn', unit: 'ember', n: 3, cd: 10 }, { k: 'mortar', n: 4, cd: 8, dmg: 32, rad: 48, dtype: 'fire' }] }
+    }
   }
 };
-D.FACTION_ORDER = ['brood', 'severed', 'choir', 'veiled'];
+D.FACTION_ORDER = ['brood', 'severed', 'choir', 'veiled', 'bloom', 'ashen'];
 /* what a hostile left alive becomes: every change adds health and damage, and its faction's own trait */
 /* mega evolution: the elite a d20 on a push sets to change, and what the change looks like; hp and dmg scale T.megaHp and T.megaDmg for that faction,
    so a ranged Mega that splashes from cover is no certain wipe and a melee one is still a fight */
@@ -641,13 +687,17 @@ D.MEGA = {
   brood:   { key: 'brute', hp: 1.2, dmg: 1.1, text: 'A Carapace Brute splits its shell and keeps on growing.' },
   severed: { key: 'technical', hp: 0.75, dmg: 0.5, text: 'A Gun Truck welds every plate in the scrapyard onto itself and rolls out a fortress.' },
   choir:   { key: 'bulwark', hp: 0.9, dmg: 0.8, text: 'A Bulwark rebuilds itself around a second core.' },
-  veiled:  { key: 'warden', hp: 0.9, dmg: 0.7, text: 'A Warden folds the Rift around itself and steps out vast.' }
+  veiled:  { key: 'warden', hp: 0.9, dmg: 0.7, text: 'A Warden folds the Rift around itself and steps out vast.' },
+  bloom:   { key: 'barkhulk', hp: 1.0, dmg: 0.9, text: 'A Bark Hulk drinks the grove dry and stands up as tall as the trees.' },
+  ashen:   { key: 'shieldbearer', hp: 0.9, dmg: 0.8, text: 'A Shieldbearer is crowned in the forge and comes back wrapped in fire.' }
 };
 D.EVOLVE = {
   brood:   { k: 'regen', v: 0.02, text: 'regrows 2% of its health a second once out of fire' },
   severed: { k: 'plate', v: 0.15, text: 'bolts on salvaged plate and takes 15% less damage' },
   choir:   { k: 'shield', v: 0.3, text: 'refits a shield worth 30% of its health' },
-  veiled:  { k: 'quick', v: 1.15, v2: 1.1, text: 'moves 10% and fires 15% faster' }
+  veiled:  { k: 'quick', v: 1.15, v2: 1.1, text: 'moves 10% and fires 15% faster' },
+  bloom:   { k: 'regen', v: 0.025, text: 'grows back 2.5% of its health a second once out of fire' },
+  ashen:   { k: 'fury', v: 1.15, text: 'burns hotter and hits 15% harder' }
 };
 
 /* ---------- environments ---------- */
@@ -732,9 +782,11 @@ D.SUPPORT = {
   weather:  { name: 'Weather Machine', cat: 'drop', cp: 4, cd: 60, cost: 150, pod: 1, life: 50, turret: 'weather',
               text: 'Drops a weather control mast. While it stands the sky over the zone is clear: no weather penalties, air support flies again in a sandstorm, and pods stop drifting. It runs for 50 seconds, Engineers keep it running longer, and hostiles will try to knock it down. When it falls the weather comes back.' },
   supply:   { name: 'Supply Pod', cat: 'drop', cp: 2, cd: 30, rad: 125, heal: 0.45, cost: 60, pod: 1,
-              text: 'Heals troopers near the pod for 45% and resets their abilities.' }
+              text: 'Heals troopers near the pod for 45% and resets their abilities.' },
+  allies:   { name: 'Colonial Guard', cat: 'drop', cp: 4, cd: 45, cost: 120, pod: 1, life: 60, leash: 260, ally: 1,
+              text: 'Drops a Colonial Guard fireteam from the sector garrison: two riflemen and a machine gunner who fight beside the squad for 60 seconds. They hold near their pod, shoot whatever comes close and draw fire away from your troopers. They take no orders.' }
 };
-D.SUPPORT_ORDER = ['lance', 'barrage', 'ion', 'strafe', 'napalm', 'gunship', 'spectre', 'reinforce', 'shuttle', 'teleport', 'sentry', 'rocket', 'flame', 'arc', 'weather', 'supply'];
+D.SUPPORT_ORDER = ['lance', 'barrage', 'ion', 'strafe', 'napalm', 'gunship', 'spectre', 'reinforce', 'shuttle', 'teleport', 'sentry', 'rocket', 'flame', 'arc', 'weather', 'supply', 'allies'];
 /* the turrets the pods carry, past the Sentry Pod's gun. Life comes from the call-in. lob: rockets fly over cover and burst;
    cone: a flame cone; jumps: an arc bolt that hops on through hostiles within hop at chain of its damage */
 D.TURRETS = {
@@ -743,6 +795,14 @@ D.TURRETS = {
   arc:     { name: 'Arc turret', hp: 160, range: 245, dmg: 20, rate: 1.1, dtype: 'energy', jumps: 3, hop: 110, chain: 0.7, stun: 0.6, acc: 1 },
   weather: { name: 'Weather Machine', hp: 260, range: 0, dmg: 0, rate: 0, storm: 2.5, stormR: 260, bolt: 45 }
 };
+/* the Colonial Guard, the sector garrison's own soldiers: they fight on the squad's side, hold near their pod (leash) and are not yours to order.
+   heal and healR: a medic patches up the most hurt guard or trooper in reach */
+D.ALLIES = {
+  guard:  { name: 'Guard Rifleman', hp: 90, armor: 'light', spd: 85, range: 240, dmg: 9, rate: 1.4, dtype: 'kinetic', r: 8, acc: 0.8 },
+  gunner: { name: 'Guard Gunner', hp: 130, armor: 'armored', spd: 70, range: 230, dmg: 5, rate: 5, dtype: 'kinetic', r: 9, acc: 0.7, slowHit: 1 },
+  medic:  { name: 'Guard Medic', hp: 90, armor: 'light', spd: 90, range: 200, dmg: 6, rate: 1, dtype: 'kinetic', r: 8, acc: 0.8, heal: 14, healR: 150 }
+};
+D.ALLY_TEAM = ['guard', 'guard', 'gunner'];
 /* the most call-ins the ship can keep ready on one drop, and the number keys that call them */
 D.SLOT_MAX = 10;
 /* company records, kept with the campaign. low: smaller is better */
@@ -843,7 +903,8 @@ D.SUPPORT_EVO = {
   flame:     [['Napalm feed', 'what it sets alight burns twice as hot'], ['Firewall', 'its cone is half again as wide and it is 60% tougher']],
   arc:       [['Capacitor bank', 'the bolt jumps through 5 more hostiles, not 3'], ['Overload', 'the bolt hits 40% harder and stuns for 2 seconds']],
   weather:   [['Storm caller', 'lightning strikes the hostiles within 260 of the mast every 2.5 seconds'], ['Long cycle', 'it runs 60% longer and is 60% tougher']],
-  supply:    [['Field kit', 'the pod adds 2 command points'], ['Shield pack', 'every trooper in the ring gets a 60 point shield']]
+  supply:    [['Field kit', 'the pod adds 2 command points'], ['Shield pack', 'every trooper in the ring gets a 60 point shield']],
+  allies:    [['Field medic', 'a Guard medic comes down with them and patches up guards and troopers within 150'], ['Veterans', 'the guards are 50% tougher, hit 30% harder and stay 50% longer']]
 };
 D.FIT_EVO = {
   pod5:     [['Crash webbing', 'troopers come out of every pod with a 40 point shield'], ['Quick release', 'troopers leave the pods twice as fast, with their ability ready']],
@@ -1061,9 +1122,9 @@ D.WORLDS = [
         log: "The Thunder Engine's core held one song, the one the Choir has sung since Korrin. It is an answer to the Veiled." }
     ] },
   { id: 'nullreach', name: 'Null Reach', faction: 'veiled', hue: 330, evo: 1.3,
-    text: 'The edge of the First Rift, where gravity breaks and the Veiled are made. The last world.',
+    text: 'The edge of the First Rift, where gravity breaks and the Veiled are made.',
     story: "The Null Reach orbits nothing. It drifts at the edge of the First Rift, a wound in space that leaks a light that changes whatever it touches: the Brood's hunger, the Choir's song and the Severed's armor all grew strongest near here. The Veiled are not invaders from the Rift. They are what the Rift makes of anything that stays too long. Close it, and the Change ends.",
-    epilogue: "The Eidolon falls and the First Rift folds shut like a healing wound. Across the sector the Change stops: the Brood stop adapting, the last Choir machines go still, and the light leaves the crystals of Glasmere. The sector is free, and this time nothing is coming back through the light.",
+    epilogue: "The Eidolon falls and the First Rift folds shut like a healing wound. Across the sector the Change stops: the Brood stop adapting, the last Choir machines go still, and the light leaves the crystals of Glasmere. The sector is free, and this time nothing is coming back through the light. Then the long range array picks up two signals past the sector edge: a seed world that is moving, and a fleet that is not running.",
     zones: [
       { id: 'n1', name: 'The Hollow Shore', env: 'void', type: 'clear', tier: 15,
         brief: "The shore of a sea that fell into the Rift. Gravity wells drag everything toward their cores.",
@@ -1080,6 +1141,48 @@ D.WORLDS = [
       { id: 'n5', name: 'The First Rift', env: 'void', type: 'boss', tier: 18, after: 3,
         brief: "An evolved Eidolon keeps the First Rift itself. End it and the Rift can close.",
         log: "The Eidolon's last record: the Rift wants nothing. It only changes what it touches, and without a keeper it folds shut like a healing cut." }
+    ] },
+  { id: 'thornfall', name: 'Thornfall', faction: 'bloom', hue: 100, evo: 1.2,
+    text: 'A seed world past the sector edge. Something the old colony fleets planted there has grown teeth.',
+    story: "Before the war the colony fleets seeded dead worlds with engineered growth to make them fit to live on. Thornfall was the last seed world, and nobody ever came back to plant the farms. Two centuries alone and the growth stopped waiting. Now it moves, it fights, and its spores ride the trade lanes toward the freed worlds. The Overgrowth wants nothing but room, and it has taken a whole world already.",
+    epilogue: "The Elder Bough comes down and the growth on Thornfall stops answering itself. The groves still stand, but they are only trees again. Colony botanists land to burn the seed banks that started it all. In the ash of the last grove they find a brand pressed into the bark: the mark of the Ashen Legion. Someone was here first.",
+    zones: [
+      { id: 't1', name: 'Rootfall Landing', env: 'jungle', type: 'clear', tier: 19,
+        brief: "The old seed station's landing field, buried in creepers. Clear it so the fleet has somewhere to set down.",
+        log: "Seed station log, year one: 'Growth is ahead of schedule. The canopy is already taller than the models said.'" },
+      { id: 't2', name: 'The Bloom Marsh', env: 'marsh', type: 'clear', tier: 20,
+        brief: "Pollen hangs over the marsh like fog. Seed pods drift in it and burst on anything warm.",
+        log: "Botanist's note: the pods do not burst at random. They burst near heat. Near people." },
+      { id: 't3', name: 'Greenhouse Nine', env: 'spore', type: 'hold', tier: 20,
+        brief: "The last sealed greenhouse holds the original seed bank. Hold it while the botanists pull the samples.",
+        log: "The seed bank lists four hundred engineered strains. Thirty are marked 'do not plant'. All thirty are growing outside." },
+      { id: 't4', name: 'The Heartwood', env: 'jungle', type: 'demolish', tier: 21, after: 2,
+        brief: "Heart Trees feed the whole grove through the roots. Fell them and the Overgrowth starves.",
+        log: "Root survey: every Heart Tree on Thornfall is joined to every other one. The world is one plant." },
+      { id: 't5', name: 'The Elder Bough', env: 'spore', type: 'boss', tier: 22, after: 3,
+        brief: "The first tree planted on Thornfall has learned to walk. Cut it down and the grove forgets how to fight.",
+        log: "The first seed planted on Thornfall carries a serial number. It matches a strain the Fleet buried two hundred years ago." }
+    ] },
+  { id: 'cinderhold', name: 'Cinderhold', faction: 'ashen', hue: 18, evo: 1.25,
+    text: 'A burning world at the sector edge, where the Ashen Legion masses to march on the freed worlds. The last world.',
+    story: "The Ashen Legion comes from a world that burned and never stopped. Its soldiers march in plate hammered from their own ruined cities and carry fire as their oath. They watched the sector fight the Brood, the Severed, the Choir and the Veiled, and waited for the winners to be tired. Now the war host gathers on Cinderhold, the last staging world before the freed worlds. Break it here, or meet it at every colony.",
+    epilogue: "The Pyre Titan falls in its own furnace and the war host breaks. The legionaries lay their brands in the ash and wait to be told what happens to soldiers whose war is over. For the first time in a generation the sector has no enemy on its borders, and the company stands down.",
+    zones: [
+      { id: 'c1', name: 'The Ember Fields', env: 'ash', type: 'clear', tier: 21,
+        brief: "Ash plains where the Legion drills. Break the camps before the ranks form up.",
+        log: "A Legion drill card: 'Plate is your house. Fire is your oath. The line is your family.'" },
+      { id: 'c2', name: 'Brandgate', env: 'ruins', type: 'clear', tier: 22,
+        brief: "A burned colony town the Legion holds as a fortress. Every street has a Torchbearer in it.",
+        log: "Brandgate was a colony town once. The Legion left the street signs up, and burns the names fresh every year." },
+      { id: 'c3', name: 'The Quench Wells', env: 'dunes', type: 'hold', tier: 22,
+        brief: "The only cold water on Cinderhold. Hold the wells while the engineers take them for the fleet.",
+        log: "Water ledger: the Legion drinks less than any army on record. It was not made to last long." },
+      { id: 'c4', name: 'The War Forges', env: 'wreck', type: 'demolish', tier: 23, after: 2,
+        brief: "Where the Legion hammers out plate and shells. Wreck the forges and the war host marches unarmored.",
+        log: "Forge record: the plate is pressed from colony ships. The Legion has been salvaging the sector's dead fleet for years." },
+      { id: 'c5', name: 'The Pyre Throne', env: 'ash', type: 'boss', tier: 24, after: 3,
+        brief: "The Pyre Titan leads the war host from a walking furnace. Bring it down and the Legion has nobody left to follow.",
+        log: "The Titan's oath, burned into its hull: 'When the fire goes out, we go home.' Nobody in the Legion remembers where home is." }
     ] }
 ];
 
