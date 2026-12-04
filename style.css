@@ -209,7 +209,7 @@ button.hot { border-color: var(--gold); color: #ffe9a8; background: #2a2208; }
 .launch { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; justify-content: flex-end; align-items: center; gap: 16px; padding: 12px 18px; background: rgba(7, 10, 16, 0.95); border-top: 1px solid var(--line); color: var(--dim); font-size: 13px; }
 
 /* ---------- battle ---------- */
-.scr-battle { height: 100%; }
+.scr-battle, .scr-orbit { height: 100%; }      /* the claude.ai artifact sizes .battle from this; without it the orbital stage was 0 tall there */
 .battle { display: flex; flex-direction: column; height: 100vh; height: 100dvh; height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); background: #05070a; }
 .btop { display: flex; align-items: center; gap: 12px; padding: 6px 10px; background: #0a0f17; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .btop .obj b { text-transform: uppercase; letter-spacing: 0.08em; color: var(--amber); margin-right: 10px; } .btop .obj span { color: #b9c6d6; font-size: 14px; }
@@ -431,3 +431,12 @@ button.hot { border-color: var(--gold); color: #ffe9a8; background: #2a2208; }
 .pvgal { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px; margin-bottom: 12px; }
 .pvg { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 7px 9px; }
 .pvg small { color: var(--dim); font-size: 11px; }
+
+/* Buy all, Auto purchase and priorities */
+.buybar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 0; } .buybar .dim { font-size: 12px; flex: 1 1 220px; }
+button.pri { font-size: 11px; padding: 3px 7px; } button.pri-high { border-color: var(--gold); color: #ffe9a8; } button.pri-low { color: var(--dim); } button.pri-skip { opacity: 0.55; text-decoration: line-through; }
+.bplan { margin: 4px 0 10px 20px; padding: 0; font-size: 13px; } .bplan li { margin: 2px 0; }
+.bprow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.bprow > div { flex: 1 1 200px; min-width: 0; } .bprow small { display: block; color: var(--dim); font-size: 12px; }
+.bpseg { display: inline-flex; gap: 4px; flex: none; } .bpseg button { font-size: 12px; padding: 4px 8px; }
+.bpseg button.on { background: var(--amber); color: #111; border-color: var(--amber); }

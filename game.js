@@ -274,6 +274,7 @@ Game.upgradeNext = function (G) {
 Game.autoUpgrade = function (G) {
   var out = [], got = {}, guard = 0, nx;
   if (!G.autoUp || G.skirmish) return out;
+  if (G.autoBuy) return out;      /* with Auto purchase on, gear takes its turn in that plan */
   while (guard++ < 300 && (nx = Game.upgradeNext(G)) && G.rq - nx.cost >= T.autoUpKeep) {
     var t = nx.t, k = t.id + ':' + nx.slot, it = nx.slot === 'ua' ? null : Game.gearOf(t)[nx.slot];
     if (!got[k]) got[k] = { t: t, slot: nx.slot, from: it ? it.l || 1 : t.ua || 0 };
@@ -288,7 +289,100 @@ Game.autoUpgrade = function (G) {
   Object.keys(by).forEach(function (id) { out.push({ id: by[id].id, name: by[id].name, text: by[id].text.join(', ') }); });
   return out;
 };
-Game.setAutoUpgrade = function (G, on) { G.autoUp = !!on; return Game.autoUpgrade(G); };
+Game.setAutoUpgrade = function (G, on) {
+  G.autoUp = !!on;
+  return G.autoBuy ? Game.autoPurchase(G).filter(function (a) { return a.kind === 'gear'; }) : Game.autoUpgrade(G);
+};
+/* ---- Buy all and Auto purchase: ship fittings and call-in levels, in an order the player steers ----
+   An entry is a ship fitting ('fit:<id>') or a call-in ('call:<id>'); while Auto upgrade is on, 'gear' stands for the company's
+   cheapest gear or up-armor upgrade too. Each entry has a priority (D.BUY_PRI). One never set is Normal, except a call-in that is
+   not carried on drops, which is Skip until set. The order is by price times the priority's weight, lowest first. */
+Game.buyKeys = function () {
+  return D.UPGRADE_ORDER.map(function (k) { return 'fit:' + k; }).concat(D.SUPPORT_ORDER.map(function (k) { return 'call:' + k; }));
+};
+Game.buyPri = function (G, key) {
+  var p = G.buyPri && G.buyPri[key];
+  if (p && D.BUY_PRI[p]) return p;
+  if (key.indexOf('call:') === 0 && (G.slots || []).indexOf(key.slice(5)) < 0) return 'skip';
+  return 'normal';
+};
+Game.buyPriSet = function (G, key) { return !!(G.buyPri && G.buyPri[key] && D.BUY_PRI[G.buyPri[key]]); };
+Game.setBuyPri = function (G, key, p) {
+  G.buyPri = G.buyPri || {};
+  if (p && D.BUY_PRI[p]) G.buyPri[key] = p; else delete G.buyPri[key];
+};
+/* the next thing an entry would buy, { key, kind: fit, evo, call or gear, id, name, cost }, or null when it has nothing to buy */
+Game.buyNext = function (G, key) {
+  var id, l, mx, u, n, s;
+  if (key === 'gear') {
+    var g = Game.upgradeNext(G), it;
+    if (!g) return null;
+    it = g.slot === 'ua' ? null : Game.gearOf(g.t)[g.slot];
+    return { key: key, kind: 'gear', id: g.t.id, name: g.t.name + ': ' + (it ? D.GEAR[it.k].name + ' to level ' + ((it.l || 1) + 1) : 'up-armor to ' + Game.uaName((g.t.ua || 0) + 1)), cost: g.cost };
+  }
+  if (key.indexOf('fit:') === 0) {
+    id = key.slice(4); u = D.UPGRADES[id];
+    if (!u || (u.need && !G.ups[u.need])) return null;
+    l = Game.upLvl(G, id); mx = Game.upMax(id);
+    if (!mx || l < mx) return { key: key, kind: 'fit', id: id, name: l ? u.name + ' level ' + (l + 1) : 'Fit ' + u.name, cost: Game.upCost(G, id) };
+    n = Game.fevo(G, id);
+    if (D.FIT_EVO[id] && n < 2) return { key: key, kind: 'evo', id: id, name: u.name + ': evolve to ' + D.FIT_EVO[id][n][0], cost: Game.fevoCost(G, id) };
+    return null;
+  }
+  id = key.slice(5); s = D.SUPPORT[id];
+  if (!s || !G.unlocked[id]) return null;      /* clearing a call-in for use stays a choice made by hand */
+  l = Game.cupLvl(G, id);
+  return { key: key, kind: 'call', id: id, name: s.name + ' level ' + (l + 1) + (D.CUP.evo.indexOf(l + 1) >= 0 ? ', an evolution' : ''), cost: Game.cupCost(G, id) };
+};
+/* every entry's next purchase, not on Skip, in the order they come: price times weight, then fittings before call-ins */
+Game.buyPlan = function (G, withGear) {
+  var keys = Game.buyKeys(), out = [];
+  if (withGear) keys.push('gear');
+  keys.forEach(function (k, i) {
+    var p = Game.buyPri(G, k), nx;
+    if (p === 'skip' || !(nx = Game.buyNext(G, k))) return;
+    nx.pri = p; nx.score = nx.cost * D.BUY_PRI[p].w; nx.i = i;
+    out.push(nx);
+  });
+  out.sort(function (a, c) { return a.score - c.score || a.i - c.i; });
+  return out;
+};
+Game.buyDo = function (G, nx) {
+  if (nx.kind === 'fit') return Game.buy(G, nx.id);
+  if (nx.kind === 'evo') return Game.fevoBuy(G, nx.id);
+  if (nx.kind === 'call') return Game.cupBuy(G, nx.id);
+  var g = Game.upgradeNext(G);
+  if (!g) return 'Nothing to upgrade';
+  if (G.rq < g.cost) return 'Not enough requisition';
+  return (g.slot === 'ua' ? Game.upArmor(G, g.t.id) : Game.gearUp(G, g.t.id, g.slot)) || '';
+};
+/* Buy all: the next step of every fitting and call-in not on Skip, once each, in plan order, as far as the requisition goes */
+Game.buyAllList = function (G) {
+  var rq = G.rq, buy = [], short = [];
+  Game.buyPlan(G, false).forEach(function (nx) { if (nx.cost <= rq) { rq -= nx.cost; buy.push(nx); } else short.push(nx); });
+  return { buy: buy, short: short, total: G.rq - rq, left: rq };
+};
+Game.buyAll = function (G) {
+  var done = [];
+  Game.buyAllList(G).buy.forEach(function (nx) { var c = G.rq; if (!Game.buyDo(G, nx)) done.push({ name: nx.name, cost: c - G.rq, kind: nx.kind }); });
+  return done;
+};
+/* Auto purchase: after a drop or a day, the plan's first purchase is bought, again and again, while T.autoBuyKeep RQ stays in
+   the bank. When the first costs more than that leaves, it is saved for (G.buySave) and nothing below it is bought. With Auto
+   upgrade on, gear and up-armor take their turn in the same plan, and Auto upgrade does not spend on its own. Off until switched on. */
+Game.autoPurchase = function (G) {
+  var out = [], guard = 0, nx, c;
+  G.buySave = null;
+  if (!G.autoBuy || G.skirmish) return out;
+  while (guard++ < 400 && (nx = Game.buyPlan(G, !!G.autoUp)[0])) {
+    if (G.rq - nx.cost < T.autoBuyKeep) { G.buySave = { name: nx.name, cost: nx.cost, kind: nx.kind }; break; }
+    c = G.rq;
+    if (Game.buyDo(G, nx)) break;
+    out.push({ name: nx.name, cost: c - G.rq, kind: nx.kind });
+  }
+  return out;
+};
+Game.setAutoBuy = function (G, on) { G.autoBuy = !!on; if (!G.autoBuy) G.buySave = null; return Game.autoPurchase(G); };
 
 /* ---- shipboard training ---- */
 /* Every fit trooper who stays aboard drills on each day that passes, for experience up to the drill cap. Levels past the
@@ -731,7 +825,7 @@ Game.wait = function (G) {
   var free = Game.freeWait(G), trained = passDay(G, null, null);
   if (!free) addThreat(G, 1);
   var r = { trained: trained, hired: Game.autoHire(G), equipped: Game.autoEquip(G) };
-  r.auto = Game.autoLevel(G); r.promoted = Game.autoPromote(G); r.augmented = Game.autoAugment(G); r.upgraded = Game.autoUpgrade(G);
+  r.auto = Game.autoLevel(G); r.promoted = Game.autoPromote(G); r.augmented = Game.autoAugment(G); r.bought = Game.autoPurchase(G); r.upgraded = Game.autoUpgrade(G);
   return r;
 };
 
@@ -956,6 +1050,7 @@ Game.finish = function (G, z, b) {
   out.auto = Game.autoLevel(G);
   out.promoted = Game.autoPromote(G);
   out.augmented = Game.autoAugment(G);
+  out.bought = Game.autoPurchase(G);
   out.upgraded = Game.autoUpgrade(G);
   /* the mission log keeps every drop's debrief, the last T.logMax of them */
   var cl = {};

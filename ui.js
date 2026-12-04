@@ -923,7 +923,7 @@ function autoShipRow(G) {
     'After each drop and each day, every trooper who may take the next commission takes it: as far as their experience pays for, then one paid step each while ' + T.autoKeep + ' RQ stays in the bank. NCO ranks still come from level.' +
     ' <button data-act="autopromo" class="sm">' + (G.autoPromo ? 'Turn off' : 'Turn on') + '</button></div>' +
     '<div class="boon auto' + (G.autoUp ? '' : ' off') + '"><b>Auto upgrade: ' + (G.autoUp ? 'on' : 'off') + '.</b> ' +
-    'After each drop and each day, the cheapest upgrade in the company is bought again and again, so everyone rises together: a level on any fitted gear, and up-armor for ' + D.UPARMOR.auto.map(function (k) { return D.CLASSES[k].name; }).join(', ') + ', while ' + T.autoUpKeep + ' RQ stays in the bank for ship fittings.' +
+    'After each drop and each day, the cheapest upgrade in the company is bought again and again, so everyone rises together: a level on any fitted gear, and up-armor for ' + D.UPARMOR.auto.map(function (k) { return D.CLASSES[k].name; }).join(', ') + ', while ' + T.autoUpKeep + ' RQ stays in the bank for ship fittings.' + (G.autoBuy ? ' While Auto purchase is on, these take their turn in its line instead (Armory, Priorities).' : '') +
     ' <button data-act="autoup" class="sm">' + (G.autoUp ? 'Turn off' : 'Turn on') + '</button></div>';
 }
 /* shipboard training: drills for everyone aboard up to a cap, and cross-training one trooper at a time */
@@ -1337,15 +1337,66 @@ function recordsTab() {
   return h;
 }
 
+/* ------------------------------------------------------------------ Buy all, Auto purchase and their priorities */
+function priChip(G, key) {
+  var p = Game.buyPri(G, key);
+  return '<button data-act="bpri" data-key="' + key + '" class="sm ghost pri pri-' + p + '" title="Priority for Buy all and Auto purchase: press to change it (High, Normal, Low, Skip)">Priority: ' + D.BUY_PRI[p].name + '</button>';
+}
+function buyBar(G) {
+  if (G.skirmish) return '';
+  var L = Game.buyAllList(G), first = Game.buyPlan(G, !!G.autoUp)[0], save = first && G.rq - first.cost < T.autoBuyKeep;
+  return '<div class="buybar"><button data-act="buyall" class="sm' + (L.buy.length ? ' hot' : '') + '">Buy all' + (L.buy.length ? ': ' + count(L.buy.length, 'upgrade') + ', ' + L.total + ' RQ' : '') + '</button>' +
+    '<button data-act="buypri" class="sm">Priorities</button><span class="dim">Buy all takes the next level of every ship fitting and call-in not on Skip, as far as the bank goes, and lists it first.</span></div>' +
+    '<div class="boon auto' + (G.autoBuy ? '' : ' off') + '"><b>Auto purchase: ' + (G.autoBuy ? 'on' : 'off') + '.</b> ' +
+    'After each drop and each day, ship fittings and call-in levels are bought in the order set in Priorities' + (G.autoUp ? ', with gear and up-armor from Auto upgrade taking their turn,' : '') + ' while ' + T.autoBuyKeep + ' RQ stays in the bank. When the next one costs more, it saves for it and buys nothing after it.' +
+    (G.autoBuy && first ? ' Next: ' + esc(first.name) + ', ' + first.cost + ' RQ' + (save ? ', saving for it' : '') + '.' : '') +
+    ' <button data-act="autobuy" class="sm">' + (G.autoBuy ? 'Turn off' : 'Turn on') + '</button></div>';
+}
+function buyList(list) { return '<ol class="bplan">' + list.map(function (n) { return '<li>' + esc(n.name) + ', ' + n.cost + ' RQ' + (n.pri ? ' <span class="dim">' + D.BUY_PRI[n.pri].name + '</span>' : '') + '</li>'; }).join('') + '</ol>'; }
+function buyAllModal() {
+  var G = S.G, L = Game.buyAllList(G), h = '<h2>Buy all <small>' + G.rq + ' RQ in the bank</small></h2>';
+  if (!L.buy.length) return h + '<p>' + (L.short.length ? 'Nothing fits in the bank yet. The first in line is ' + esc(L.short[0].name) + ', ' + L.short[0].cost + ' RQ.' : 'Nothing to buy: every fitting and call-in is done or on Skip.') + '</p>';
+  h += '<p>The next level of each, in the order set in Priorities:</p>' + buyList(L.buy) +
+    '<p><b>' + L.total + ' RQ</b> in all, leaving ' + L.left + ' RQ.' + (L.short.length ? ' Not enough left for ' + L.short.map(function (n) { return esc(n.name) + ' (' + n.cost + ' RQ)'; }).join(', ') + '.' : '') + '</p>' +
+    '<div class="cf"><span></span><button data-act="buyallgo" class="hot">Buy these, ' + L.total + ' RQ</button></div>';
+  return h;
+}
+function buyPriModal() {
+  var G = S.G, plan = Game.buyPlan(G, !!G.autoUp), locked = D.SUPPORT_ORDER.filter(function (id) { return !G.unlocked[id]; });
+  var h = '<h2>Priorities <small>for Buy all and Auto purchase</small></h2>' +
+    '<p class="note">Next in line is the purchase whose price is lowest once High counts it at a quarter, Normal at half and Low in full, so a High one comes first even at four times the price of a Low one. Skip is never bought by either. A call-in you do not carry starts on Skip; everything else starts on Normal.' + (G.autoUp ? ' With Auto upgrade on, gear and up-armor take their turn as one line.' : '') + '</p>' +
+    '<h3>In line now</h3>' + (plan.length ? buyList(plan.slice(0, 8)) : '<p class="dim">Nothing to buy: everything is done or on Skip.</p>');
+  function row(key, name, sub) {
+    var p = Game.buyPri(G, key);
+    return '<div class="bprow"><div><b>' + esc(name) + '</b><small>' + sub + '</small></div><span class="bpseg">' + D.BUY_PRI_ORDER.map(function (q) {
+      return '<button data-act="bprisel" data-key="' + key + '" data-p="' + q + '" class="sm' + (q === p ? ' on' : '') + '">' + D.BUY_PRI[q].name + '</button>'; }).join('') + '</span></div>';
+  }
+  function next(key, none) { var n = Game.buyNext(G, key); return n ? 'Next: ' + esc(n.name) + ', ' + n.cost + ' RQ' : none; }
+  h += '<h3>Ship fittings</h3>' + D.UPGRADE_ORDER.map(function (id) {
+    var u = D.UPGRADES[id];
+    return row('fit:' + id, u.name, next('fit:' + id, u.need && !G.ups[u.need] ? 'Needs ' + D.UPGRADES[u.need].name : 'Nothing left to buy'));
+  }).join('');
+  h += '<h3>Call-ins</h3>' + D.SUPPORT_ORDER.filter(function (id) { return G.unlocked[id]; }).map(function (id) {
+    return row('call:' + id, D.SUPPORT[id].name, ((G.slots || []).indexOf(id) >= 0 ? 'Carried. ' : 'Not carried. ') + next('call:' + id, ''));
+  }).join('') + (locked.length ? '<p class="dim">Not cleared for use yet: ' + locked.map(function (id) { return D.SUPPORT[id].name; }).join(', ') + '. Clearing one stays your choice; it joins this list once cleared.</p>' : '');
+  if (G.autoUp) h += '<h3>Gear and up-armor</h3>' + row('gear', 'Auto upgrade', next('gear', 'Nothing to upgrade'));
+  return h + '<div class="cf"><span></span><button data-act="bprireset" class="sm">Put every priority back to the start</button></div>';
+}
+function boughtLines(list) {
+  var ship = list.filter(function (a) { return a.kind !== 'gear'; }), gear = list.filter(function (a) { return a.kind === 'gear'; });
+  return ship.map(function (a) { return '<br>' + esc(a.name) + ', ' + a.cost + ' RQ.'; }).join('') +
+    (gear.length ? '<br>Gear and up-armor: ' + count(gear.length, 'upgrade') + ', ' + gear.reduce(function (s, a) { return s + a.cost; }, 0) + ' RQ.' : '');
+}
+
 function armoryTab() {
   var G = S.G, h = '<h2>Call-ins <small>bring ' + Game.slotCap(G) + ' on each drop</small></h2>' +
-    '<div class="pvhead"><button data-act="pvgal" class="sm">Preview gallery</button><span class="dim">Watch any call-in, fitting, class, gear item or augment work, level by level, before you buy it.</span></div>';
+    '<div class="pvhead"><button data-act="pvgal" class="sm">Preview gallery</button><span class="dim">Watch any call-in, fitting, class, gear item or augment work, level by level, before you buy it.</span></div>' + buyBar(G);
   h += '<p class="note">Every level of a call-in adds ' + Math.round(D.CUP.per * 100) + '% to its damage and healing and takes ' + Math.round(D.CUP.cd * 100) + '% off its recharge, down to half. Level ' + D.CUP.evo[0] + ' and level ' + D.CUP.evo[1] + ' are evolutions that change how it works. There is no top level.</p><div class="grid">';
   D.SUPPORT_ORDER.forEach(function (id) {
     var s = D.SUPPORT[id], own = G.unlocked[id], L = Game.cupLvl(G, id), ev = D.SUPPORT_EVO[id], c = Game.cupCost(G, id), cdNow = Math.round(s.cd * Math.max(D.CUP.cdMin, 1 - D.CUP.cd * L));
     var evo = ev ? '<div class="evos">' + ev.map(function (e, k) { var at = D.CUP.evo[k], got = L >= at; return '<span class="' + (got ? 'evo' : 'dim') + '" title="' + esc(e[1]) + '">' + (got ? STAR + ' ' : 'Level ' + at + ': ') + e[0] + (got ? '' : ', ' + e[1]) + '</span>'; }).join('') + '</div>' : '';
     h += '<div class="card cat-' + s.cat + (own ? ' own' : '') + '"><div class="ch"><b>' + s.name + (L ? ' <span class="uplv">Level ' + L + '</span>' : '') + '</b><span>' + D.CAT_NAME[s.cat] + '</span></div><p>' + s.text + (L ? ' Power +' + Math.round(D.CUP.per * 100 * L) + '%.' : '') + '</p>' + evo +
-      '<div class="cf"><span>' + s.cp + ' CP, ' + cdNow + ' s recharge</span><span class="cfb">' + pvBtn('call', id) + (own ? '<button data-act="cupbuy" data-id="' + id + '"' + (G.rq < c ? ' class="off"' : '') + '>' + (D.CUP.evo.indexOf(L + 1) >= 0 ? 'Evolve' : 'Upgrade') + ' to ' + (L + 1) + ', ' + c + ' RQ</button>' : '<button data-act="unlock" data-id="' + id + '"' + (G.rq < s.cost ? ' class="off"' : '') + '>Clear for use, ' + s.cost + ' RQ</button>') + '</span></div></div>';
+      '<div class="cf"><span>' + s.cp + ' CP, ' + cdNow + ' s recharge</span><span class="cfb">' + (own ? priChip(G, 'call:' + id) : '') + pvBtn('call', id) + (own ? '<button data-act="cupbuy" data-id="' + id + '"' + (G.rq < c ? ' class="off"' : '') + '>' + (D.CUP.evo.indexOf(L + 1) >= 0 ? 'Evolve' : 'Upgrade') + ' to ' + (L + 1) + ', ' + c + ' RQ</button>' : '<button data-act="unlock" data-id="' + id + '"' + (G.rq < s.cost ? ' class="off"' : '') + '>Clear for use, ' + s.cost + ' RQ</button>') + '</span></div></div>';
   });
   h += '</div><h2>Ship fittings</h2><p class="note">Every fitting evolves twice, and each evolution changes how it works. A fitting with a top level is evolved here once it reaches the top, for the top level\'s price and then half again; one with no top level evolves at level 5 and level 10.</p><div class="grid">';
   D.UPGRADE_ORDER.forEach(function (id) {
@@ -1355,7 +1406,7 @@ function armoryTab() {
     var topBtn = fe && fn < 2 ? '<button data-act="fevo" data-id="' + id + '"' + (G.rq < fc ? ' class="off"' : '') + '>Evolve to ' + fe[fn][0] + ', ' + fc + ' RQ</button>' : '<span class="ok">' + (fe ? 'Fully evolved' : mx > 1 ? 'Top level' : 'Fitted') + '</span>';
     var lv = mx === 1 ? '' : '<span class="uplv">' + (l ? 'Level ' + l + (mx ? ' of ' + mx : '') : mx ? 'Up to level ' + mx : 'No top level') + '</span>';
     h += '<div class="card' + (l ? ' own' : '') + '"><div class="ch"><b>' + u.name + '</b>' + lv + '</div><p>' + u.text + (u.per && mx !== 1 ? ' Each level after the first: ' + u.per + '.' : '') +
-      (!mx ? ' Every fifth level is an evolution and counts three times.' : '') + (evo ? ' <b class="evo">' + evo + '</b>' : '') + '</p>' + evs + '<div class="cf"><span>' + (need ? 'Needs ' + D.UPGRADES[u.need].name : top && fe && fn < 2 ? (mx > 1 ? 'Top level' : 'Fitted') : '') + '</span><span class="cfb">' + pvBtn('fit', id) +
+      (!mx ? ' Every fifth level is an evolution and counts three times.' : '') + (evo ? ' <b class="evo">' + evo + '</b>' : '') + '</p>' + evs + '<div class="cf"><span>' + (need ? 'Needs ' + D.UPGRADES[u.need].name : top && fe && fn < 2 ? (mx > 1 ? 'Top level' : 'Fitted') : '') + '</span><span class="cfb">' + (Game.buyNext(G, 'fit:' + id) || need ? priChip(G, 'fit:' + id) : '') + pvBtn('fit', id) +
       (top ? topBtn : '<button data-act="buy" data-id="' + id + '"' + (G.rq < c || need ? ' class="off"' : '') + '>' + (l ? 'Level ' + (l + 1) + (!mx && (l + 1) % 5 === 0 ? ', evolves' : '') : 'Fit') + ', ' + c + ' RQ</button>') + '</span></div></div>';
   });
   return h + '</div>';
@@ -1495,6 +1546,8 @@ VIEW.debrief = function () {
     if (r.hired && r.hired.length) h += '<p class="autolist"><b>Auto hire</b><br>' + r.hired.map(esc).join('<br>') + '</p>';
     if (r.equipped && r.equipped.length) h += '<p class="autolist"><b>Auto equip</b>' + r.equipped.map(function (a) { return '<br>' + esc(a.name) + ': ' + esc(a.text) + '.'; }).join('') + '</p>';
     if (r.promoted && r.promoted.length) h += '<p class="autolist"><b>Auto promote</b>' + r.promoted.map(function (a) { return '<br>' + esc(a.name) + ': ' + esc(a.text) + '.'; }).join('') + '</p>';
+    if (r.bought && r.bought.length) h += '<p class="autolist"><b>Auto purchase</b>' + boughtLines(r.bought) + '</p>';
+    if (S.G && S.G.autoBuy && S.G.buySave) h += '<p class="autolist"><b>Auto purchase</b><br>Saving for ' + esc(S.G.buySave.name) + ', ' + S.G.buySave.cost + ' RQ.</p>';
     if (r.augmented && r.augmented.length) h += '<p class="autolist"><b>Auto augment</b>' + r.augmented.map(function (a) { return '<br>' + esc(a.name) + ': ' + esc(a.text) + '.'; }).join('') + '</p>';
     if (r.upgraded && r.upgraded.length) h += '<p class="autolist"><b>Auto upgrade</b>' + r.upgraded.map(function (a) { return '<br>' + esc(a.name) + ': ' + esc(a.text) + '.'; }).join('') + '</p>';
     if (r.trained && r.trained.length) h += '<p class="autolist"><b>Aboard the ship</b>' + r.trained.map(function (a) { return '<br>' + esc(a.name) + ' ' + esc(a.text) + '.'; }).join('') + '</p>';
@@ -1730,7 +1783,7 @@ var ACT = {
     saveGame();
     toast('Day ' + S.G.day + '. The weather has turned.' + (dr.length ? ' ' + count(dr.length, 'trooper') + ' drilled.' : '') + (xc.length ? ' ' + xc.map(function (x) { return x.name + ' ' + x.text; }).join('. ') + '.' : '') +
       (a.hired.length ? ' Auto hire: ' + a.hired.join(', ') + '.' : '') + (a.equipped.length ? ' Auto equip: ' + count(a.equipped.length, 'trooper') + ' equipped.' : '') + (a.augmented.length ? ' Auto augment: ' + count(a.augmented.length, 'trooper') + ' fitted.' : '') +
-      (a.promoted.length ? ' Auto promote: ' + a.promoted.map(function (x) { return x.name + ', ' + x.text; }).join('; ') + '.' : '') + (a.upgraded.length ? ' Auto upgrade: ' + count(a.upgraded.length, 'trooper') + ' upgraded.' : ''));
+      (a.bought && a.bought.length ? ' Auto purchase: ' + count(a.bought.length, 'upgrade') + ' bought.' : '') + (a.promoted.length ? ' Auto promote: ' + a.promoted.map(function (x) { return x.name + ', ' + x.text; }).join('; ') + '.' : '') + (a.upgraded.length ? ' Auto upgrade: ' + count(a.upgraded.length, 'trooper') + ' upgraded.' : ''));
     draw();
   },
   recruit: function (d) { var e = Game.recruit(S.G, +d.i); if (e) toast(e); saveGame(); draw(); },
@@ -1793,9 +1846,25 @@ var ACT = {
     toast(G.autoPromo ? 'Auto promote is on' + (list.length ? '. ' + list.map(function (a) { return a.name + ', ' + a.text; }).join('. ') : '. Nobody is ready for a commission right now') + '.' : 'Auto promote is off.');
     saveGame(); draw();
   },
+  autobuy: function () {
+    var G = S.G, list = Game.setAutoBuy(G, !G.autoBuy);
+    toast(G.autoBuy ? 'Auto purchase is on' + (list.length ? ', and bought ' + count(list.length, 'upgrade') + ' now' : '') + (G.buySave ? '. Saving for ' + G.buySave.name + ', ' + G.buySave.cost + ' RQ' : '') + '.' : 'Auto purchase is off.');
+    saveGame(); draw();
+  },
+  buyall: function () { S.modal = buyAllModal; draw(); },
+  buyallgo: function () {
+    var G = S.G, done = Game.buyAll(G), tot = done.reduce(function (s, a) { return s + a.cost; }, 0);
+    S.modal = null; saveGame(); draw();
+    toast(done.length ? 'Bought ' + count(done.length, 'upgrade') + ' for ' + tot + ' RQ.' : 'Nothing was bought.');
+  },
+  buypri: function () { S.modal = buyPriModal; draw(); },
+  bpri: function (d) { var o = D.BUY_PRI_ORDER, p = Game.buyPri(S.G, d.key); Game.setBuyPri(S.G, d.key, o[(o.indexOf(p) + 1) % o.length]); saveGame(); draw(); },
+  bprisel: function (d) { Game.setBuyPri(S.G, d.key, d.p); saveGame(); draw(); },
+  bprireset: function () { S.G.buyPri = {}; saveGame(); draw(); toast('Every priority is back to the start.'); },
   autoup: function () {
     var G = S.G, list = Game.setAutoUpgrade(G, !G.autoUp);
-    toast(G.autoUp ? 'Auto upgrade is on' + (list.length ? ', and upgraded ' + count(list.length, 'trooper') + ' now' : '. Nothing to buy above ' + T.autoUpKeep + ' RQ right now') + '.' : 'Auto upgrade is off.');
+    toast(!G.autoUp ? 'Auto upgrade is off.' : G.autoBuy ? 'Auto upgrade is on. Gear and up-armor take their turn in the Auto purchase line' + (list.length ? ', and ' + count(list.length, 'upgrade') + ' were bought now' : '') + '.' :
+      'Auto upgrade is on' + (list.length ? ', and upgraded ' + count(list.length, 'trooper') + ' now' : '. Nothing to buy above ' + T.autoUpKeep + ' RQ right now') + '.');
     saveGame(); draw();
   },
   autoaug: function () {

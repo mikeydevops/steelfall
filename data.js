@@ -11,6 +11,7 @@ D.GROW = [{ dx: 640, dy: 0, camps: 2, side: 'east' }, { dx: 0, dy: 400, camps: 3
 D.TUNE = {
   extraPod: 0.06, bunks: 4, autoKeep: 150,
   autoUpKeep: 300,         // Auto upgrade buys gear levels and up-armor only while this much requisition stays in the bank
+  autoBuyKeep: 150,        // Auto purchase buys ship fittings and call-in levels only while this much requisition stays in the bank
   replayPay: 0.5,          // share of a zone's reward paid for clearing it again on the same tour
   lootChance: 0.06, lootElite: 0.25,      // chance a hostile drops a supply, on every mission; elites (cost 4 and up) more often, a boss always
   fetchReach: 420, fetchHold: 240, fetchSafe: 140,      // a trooper with nothing to shoot goes for a drop this close; holders keep within fetchHold of the post; none with an awake hostile within fetchSafe of it
@@ -867,6 +868,15 @@ D.FIT_EVO = {
 D.FIT_NUM = { landShield: 40, hullLife: 40, cradleRad: 110, cradleHeal: 3, wingBlast: 2, extraPod: 0.5, pool: 2, hotShield: 60, resCd: 0.7,
   cpCap: 2, cpKill: 2, surgeT: 30, surge: 2, spare: 3, podStun: 2, podMark: 6, live: 0.5, drill: 0.5, acc: 0.04, range: 1.05,
   armored: 1.15, struct: 1.25, taken1: 0.95, gel: 1, taken2: 0.92, shell: 0.1, walkerHp: 1.25, walkerCd: 0.7, cdAll: 0.85, evoCost: [1, 1.5] };
+/* priorities for Buy all and Auto purchase: the next purchase is the one whose price times w is lowest, so High comes first
+   even at four times the price of a Low one; Skip is never bought by either */
+D.BUY_PRI = {
+  high:   { name: 'High', w: 0.25 },
+  normal: { name: 'Normal', w: 0.5 },
+  low:    { name: 'Low', w: 1 },
+  skip:   { name: 'Skip', w: 0 }
+};
+D.BUY_PRI_ORDER = ['high', 'normal', 'low', 'skip'];
 D.UPGRADE_ORDER = ['pod5', 'pod6', 'podbay', 'bunks', 'reserve3', 'slot4', 'uplink', 'primed', 'shock', 'target', 'medbay', 'trainer', 'arm1', 'arm2', 'plate1', 'plate2', 'walker'];
 /* the level a fitting works at: every fifth level of one with no top counts three times */
 D.upEff = function (l) { l = l || 0; return l + 2 * Math.floor(l / 5); };
