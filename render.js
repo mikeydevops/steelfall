@@ -10,6 +10,7 @@ var terrain = null, tctx = null, dark = null, dctx = null;
 var parts = [], tracers = [], floats = [], rings = [], jets = [], beams = [], bolts = [], wxp = [];
 var shake = 0, flash = 0, time = 0, vs = 1, ts = 1;
 var cam = { x: 0, y: 0, s: 1, vw: W, vh: H, free: 0 };
+var zoom = null, look = null;      /* the view easing out over new ground, and a spot of new ground a panning view shows first */
 R.cam = cam;
 
 var PAL = {
@@ -40,11 +41,14 @@ R.layout = function () {
   dpr = Math.min(2, root.devicePixelRatio || 1);
   cw = cv.clientWidth || 800; ch = cv.clientHeight || 450;
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
-  var fit = Math.min(cw / W, ch / H);
-  cam.s = fit >= 0.5 ? fit : Math.max(fit, Math.min(ch / H, 0.72));
+  var s = scaleFor(W, H);
+  if (W !== D.W || H !== D.H) s = Math.min(s, scaleFor(D.W, D.H));      /* a grown field never brings the view in closer than the drop began */
+  if (zoom) zoom.s1 = s; else cam.s = s;      /* while the view eases out over new ground, the ease owns the scale */
   cam.vw = cw / cam.s; cam.vh = ch / cam.s;
   clampCam();
 };
+/* the whole field when it fits at half size or better; otherwise a size a phone can read, and the view pans */
+function scaleFor(w, h) { var fit = Math.min(cw / w, ch / h); return fit >= 0.5 ? fit : Math.max(fit, Math.min(ch / h, 0.72)); }
 function clampCam() {
   cam.x = cam.vw >= W ? -(cam.vw - W) / 2 : Math.max(0, Math.min(W - cam.vw, cam.x));
   cam.y = cam.vh >= H ? -(cam.vh - H) / 2 : Math.max(0, Math.min(H - cam.vh, cam.y));
@@ -59,15 +63,24 @@ R.center = function (x, y) { cam.x = x - cam.vw / 2; cam.y = y - cam.vh / 2; cla
 R.begin = function (b) {
   parts.length = tracers.length = floats.length = rings.length = jets.length = beams.length = bolts.length = 0;
   shake = 0; flash = 0; cam.free = 0;
+  W = b.W || D.W; H = b.H || D.H; zoom = null; look = null; R.layout();      /* every drop starts on a field of the usual size */
   paintTerrain(b);
   initWeather(b);
   R.center(W / 2, H / 2);
 };
 
 function paintTerrain(b) {
-  if (!terrain) { terrain = document.createElement('canvas'); terrain.width = W; terrain.height = H; tctx = terrain.getContext('2d'); }
-  var g = tctx, rng = Sim.mkRng(((b.spec.seed || 1) ^ 0x9e3779b9) >>> 0), pal = PAL[b.env], i, x, y;
+  if (!terrain) { terrain = document.createElement('canvas'); tctx = terrain.getContext('2d'); }
+  if (terrain.width !== W || terrain.height !== H) { terrain.width = W; terrain.height = H; }
+  var g = tctx, rng = Sim.mkRng(((b.spec.seed || 1) ^ 0x9e3779b9) >>> 0);
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.shadowBlur = 0;
+  paintGround(g, b, rng);
+  paintFeatures(g, b, rng, null);
+}
+
+/* the ground itself over 0..W, 0..H: base colour, blots and the ground's own marks */
+function paintGround(g, b, rng) {
+  var pal = PAL[b.env], i, x, y;
   g.fillStyle = pal.base; g.fillRect(0, 0, W, H);
   for (i = 0; i < 240; i++) {
     g.globalAlpha = 0.12 + rng() * 0.25; g.fillStyle = pal.blot[Math.floor(rng() * pal.blot.length)];
@@ -176,14 +189,21 @@ function paintTerrain(b) {
       break;
   }
   g.globalAlpha = 1; g.shadowBlur = 0;
-  for (i = 0; i < b.zones.length; i++) if (b.zones[i].perm) drawPoolBase(g, b.zones[i], rng);
+}
+
+/* what stands on the ground: pools, vents, hazards and cover; pick, when given, keeps only some of them (those on new ground) */
+function paintFeatures(g, b, rng, pick) {
+  var i;
+  for (i = 0; i < b.zones.length; i++) if (b.zones[i].perm && (!pick || pick(b.zones[i]))) drawPoolBase(g, b.zones[i], rng);
   for (i = 0; i < b.vents.length; i++) {
     var v = b.vents[i];
+    if (pick && !pick(v)) continue;
     g.fillStyle = '#120e0d'; ngon(g, v.x, v.y, 24, 9, rng() * 6); g.fill();
     g.strokeStyle = '#5a2a12'; g.lineWidth = 3; ngon(g, v.x, v.y, 26, 9, rng() * 6); g.stroke();
   }
   for (i = 0; i < b.haz.length; i++) {
     var hz = b.haz[i];
+    if (pick && !pick(hz)) continue;
     if (hz.k === 'spore') { g.fillStyle = '#3a2440'; ngon(g, hz.x, hz.y, 20, 9, rng() * 6); g.fill(); g.strokeStyle = '#6a3a7a'; g.lineWidth = 2; ring(g, hz.x, hz.y, 22); }
     else if (hz.k === 'pylon') {
       g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(hz.x + 5, hz.y + 6, 16, 13, 0, 0, 6.2832); g.fill();
@@ -196,10 +216,51 @@ function paintTerrain(b) {
       g.fillStyle = wg; circle(g, hz.x, hz.y, hz.r);
     }
   }
-  for (i = 0; i < b.obst.length; i++) if (!b.obst[i].pod) drawObst(g, b.obst[i], D.ENVS[b.env].obst, rng);
-  var vg = g.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, W * 0.72);
-  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.34)');
-  g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  for (i = 0; i < b.obst.length; i++) if (!b.obst[i].pod && (!pick || pick(b.obst[i]))) drawObst(g, b.obst[i], D.ENVS[b.env].obst, rng);
+}
+
+/* darker toward the edges of the field; drawn each frame so it follows the field when it grows */
+var vgc = null, vgW = 0, vgH = 0;
+function vignette(g) {
+  if (!vgc || vgW !== W || vgH !== H) {
+    vgW = W; vgH = H;
+    vgc = g.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, W * 0.72);
+    vgc.addColorStop(0, 'rgba(0,0,0,0)'); vgc.addColorStop(1, 'rgba(0,0,0,0.34)');
+  }
+  g.fillStyle = vgc; g.fillRect(0, 0, W, H);
+}
+
+/* new ground opened: paint the new strip beside the old ground without touching it, then ease the view out over the whole field */
+function growField(b) {
+  var ow = W, oh = H, nw = b.W, nh = b.H, k, i;
+  var nt = document.createElement('canvas'); nt.width = nw; nt.height = nh;
+  var g = nt.getContext('2d'), pal = PAL[b.env];
+  g.fillStyle = pal.base; g.fillRect(0, 0, nw, nh);
+  g.drawImage(terrain, 0, 0);
+  var strips = [];
+  if (nw > ow) strips.push([ow, 0, nw - ow, nh]);
+  if (nh > oh) strips.push([0, oh, ow, nh - oh]);
+  for (k = 0; k < strips.length; k++) {
+    var s = strips[k];
+    g.save(); g.beginPath(); g.rect(s[0], s[1], s[2], s[3]); g.clip(); g.translate(s[0], s[1]);
+    W = s[2]; H = s[3];
+    paintGround(g, b, Sim.mkRng(((b.spec.seed || 1) ^ (0x2545f491 * (b.grown + k))) >>> 0));
+    g.restore();
+  }
+  W = nw; H = nh;
+  /* soft blots across the seam so the old ground runs into the new */
+  var rng = Sim.mkRng(((b.spec.seed || 1) ^ (0x6c8e9cf5 + b.grown)) >>> 0), east = nw > ow;
+  for (i = 0; i < 70; i++) {
+    var sx = east ? ow + (rng() - 0.5) * 90 : rng() * nw, sy = east ? rng() * nh : oh + (rng() - 0.5) * 90;
+    g.globalAlpha = 0.12 + rng() * 0.2; g.fillStyle = pal.blot[Math.floor(rng() * pal.blot.length)];
+    g.beginPath(); g.ellipse(sx, sy, 24 + rng() * 60, 16 + rng() * 40, rng() * 3.14, 0, 6.2832); g.fill();
+  }
+  g.globalAlpha = 1;
+  paintFeatures(g, b, rng, function (o) { return o.x >= ow || o.y >= oh; });
+  terrain = nt; tctx = g;
+  zoom = { t: 0, dur: 1.4, s0: cam.s, s1: cam.s };
+  look = { x: (strips[0][0] + strips[0][2] / 2 + b.cx) / 2, y: (strips[0][1] + strips[0][3] / 2 + b.cy) / 2, t: 3.6 };      /* halfway from the squad to the new ground */
+  R.layout();
 }
 
 function drawPoolBase(g, z, rng) {
@@ -698,10 +759,19 @@ function drawPod(g, p, b) {
 
 /* ------------------------------------------------------------------ frame */
 function updateCam(b, ui, dt) {
+  if (zoom) {
+    zoom.t += dt;
+    var zk = Math.min(1, zoom.t / zoom.dur), ze = zk * zk * (3 - 2 * zk);
+    cam.s = zoom.s0 + (zoom.s1 - zoom.s0) * ze; cam.vw = cw / cam.s; cam.vh = ch / cam.s;
+    if (zk >= 1) zoom = null;
+    clampCam();
+  }
   if (!R.canPan()) return;
   if (cam.free > 0) { cam.free -= dt; return; }
   if (b.phase === 'deploy' || !b.alive0) return;
-  var tx = b.cx - cam.vw / 2, ty = b.cy - cam.vh / 2, k = Math.min(1, dt * 2.5);
+  var lx = b.cx, ly = b.cy;
+  if (look) { look.t -= dt; if (look.t > 0) { lx = look.x; ly = look.y; } else look = null; }      /* new ground: show it, then back to the squad */
+  var tx = lx - cam.vw / 2, ty = ly - cam.vh / 2, k = Math.min(1, dt * 2.5);
   cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
   clampCam();
 }
@@ -733,6 +803,7 @@ R.draw = function (b, ui, dt) {
   vs = Math.max(1, Math.min(1.5, 0.95 / cam.s));
   ts = 1 / Math.min(1, cam.s);
   consume(b);
+  if (b.W && (b.W !== W || b.H !== H)) growField(b);      /* new ground opened */
   updateCam(b, ui, dt);
   var g = ctx, i, u, s;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -741,6 +812,7 @@ R.draw = function (b, ui, dt) {
   shake *= Math.pow(0.004, dt);
   g.setTransform(dpr * cam.s, 0, 0, dpr * cam.s, (-cam.x * cam.s + shx) * dpr, (-cam.y * cam.s + shy) * dpr);
   g.drawImage(terrain, 0, 0);
+  vignette(g);
 
   /* hazards */
   for (i = 0; i < b.vents.length; i++) {

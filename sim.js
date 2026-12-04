@@ -177,7 +177,8 @@ Sim.create = function (spec) {
     kb: {}, callKills: {}, curCall: null,      /* kills by hostile type (faction:key), kills by call-in, and the call-in now hitting */
     fe: spec.fevo || {}, wx0: spec.weather, wxMachine: null, spare: false, landT: 0,      /* fitting evolutions, the zone's own weather, a Weather Machine standing */
     haz: [], debT: 6,      /* spore puffs, lightning towers and gravity wells; the clock to the next falling wreckage */
-    evoMul: spec.evo || 1, adapt: spec.adapt || null      /* how fast hostiles evolve here; the damage type this faction has adapted to */
+    evoMul: spec.evo || 1, adapt: spec.adapt || null,      /* how fast hostiles evolve here; the damage type this faction has adapted to */
+    W: W, H: H, grown: 0, groundClear: 0, secured: false, timeout: T.timeout, askGrow: spec.grow !== false      /* the field as it stands (it grows when new ground opens), strips opened and cleared, the win banked, the clock */
   };
   if (fev(b, 'uplink', 1)) b.cpMax += D.FIT_NUM.cpCap;      /* Quantum relay */
   /* hostile numbers: the zone's own budget, then difficulty and any Fleet bombardment */
@@ -208,6 +209,7 @@ Sim.create = function (spec) {
   }
   var budget = (T.budgetBase + T.budgetTier * tier + T.budgetThreat * (spec.threat || 0)) * (fac.budget || 1) * { clear: 1, boss: 0.5, demolish: 0.92, hold: 0.3, endless: 0 }[spec.type] * b.budgetMul;
   b.budget = budget;
+  b.budget1 = (T.budgetBase + T.budgetTier * tier + T.budgetThreat * (spec.threat || 0)) * (fac.budget || 1) * b.budgetMul;      /* a clear zone's budget, the measure for new ground */
   var nStruct = 0, nKey = 0;
   if (spec.type === 'clear') nStruct = Math.min(pts.length, 1 + Math.floor(tier / 3));
   if (spec.type === 'boss') nStruct = Math.min(pts.length - 1, Math.floor(tier / 4));
@@ -228,58 +230,109 @@ Sim.create = function (spec) {
     }
     fillCamp(b, i, share);
   }
-  /* cover */
-  var big = spec.env === 'ruins' || spec.env === 'wreck';
-  var nOb = env.cover[0] + Math.floor(rng() * (env.cover[1] - env.cover[0] + 1));
-  tries = 0;
-  while (b.obst.length < nOb && tries < 3000) {
+  dress(b, 0, 0, W, H, pts, 1);
+  return b;
+};
+
+/* cover and hazards on a stretch of ground: the whole field when the drop starts, or a strip of new ground later.
+   frac is its size against a starting field; pts are spots kept clear (the camps, and on new ground the squad) */
+function dress(b, x0, y0, x1, y1, pts, frac) {
+  var rng = b.rng, env = b.envd, w = x1 - x0, h = y1 - y0, i, n, tries, ok;
+  var big = b.env === 'ruins' || b.env === 'wreck';
+  var nOb = Math.round((env.cover[0] + Math.floor(rng() * (env.cover[1] - env.cover[0] + 1))) * frac);
+  tries = 0; n = 0;
+  while (n < nOb && tries < 3000) {
     tries++;
-    var o = { x: 40 + rng() * (W - 80), y: 40 + rng() * (H - 80), r: (big ? 15 : 11) + rng() * (big ? 13 : 12), v: Math.floor(rng() * 1000) };
+    var o = { x: x0 + 40 + rng() * (w - 80), y: y0 + 40 + rng() * (h - 80), r: (big ? 15 : 11) + rng() * (big ? 13 : 12), v: Math.floor(rng() * 1000) };
     ok = true;
     for (i = 0; i < b.obst.length; i++) if (dist(o, b.obst[i]) < o.r + b.obst[i].r + 28) ok = false;
     for (i = 0; i < pts.length; i++) if (dist(o, pts[i]) < 46 + o.r) ok = false;
-    if (ok) b.obst.push(o);
+    if (ok) { b.obst.push(o); n++; }
   }
   /* hazards */
   if (env.hazard === 'vent') {
-    tries = 0;
-    while (b.vents.length < 6 && tries < 500) {
+    tries = 0; n = 0; var nv = Math.round(6 * frac);
+    while (n < nv && tries < 500) {
       tries++;
-      var v = { x: 90 + rng() * (W - 180), y: 90 + rng() * (H - 180), t: 3 + rng() * 8, every: 7 + rng() * 4 };
+      var v = { x: x0 + 90 + rng() * (w - 180), y: y0 + 90 + rng() * (h - 180), t: 3 + rng() * 8, every: 7 + rng() * 4 };
       ok = true;
       for (i = 0; i < pts.length; i++) if (dist(v, pts[i]) < 150) ok = false;
       for (i = 0; i < b.vents.length; i++) if (dist(v, b.vents[i]) < 170) ok = false;
-      if (ok) b.vents.push(v);
+      if (ok) { b.vents.push(v); n++; }
     }
   }
   if (env.hazard === 'toxic') {
-    tries = 0; var np = 0;
-    while (np < 7 && tries < 500) {
+    tries = 0; n = 0; var nt = Math.round(7 * frac);
+    while (n < nt && tries < 500) {
       tries++;
-      var z = { x: 80 + rng() * (W - 160), y: 80 + rng() * (H - 160), r: 38 + rng() * 26, dps: 7, dtype: 'acid', side: -1, kind: 'toxic', perm: true, t: 0, dur: 1 };
+      var z = { x: x0 + 80 + rng() * (w - 160), y: y0 + 80 + rng() * (h - 160), r: 38 + rng() * 26, dps: 7, dtype: 'acid', side: -1, kind: 'toxic', perm: true, t: 0, dur: 1 };
       ok = true;
       for (i = 0; i < b.zones.length; i++) if (dist(z, b.zones[i]) < z.r + b.zones[i].r + 60) ok = false;
-      if (ok) { b.zones.push(z); np++; }
+      if (frac < 1) for (i = 0; i < pts.length; i++) if (dist(z, pts[i]) < z.r + 70) ok = false;      /* new ground keeps its pools off the camps and the squad */
+      if (ok) { b.zones.push(z); n++; }
     }
   }
   /* puffballs and lightning towers go off on a timer; gravity wells pull all the time */
   var hzs = { spore: { n: 6, gap: 170 }, pylon: { n: 5, gap: 200 }, well: { n: 3, gap: 300 } }[env.hazard];
   if (hzs) {
-    tries = 0;
-    while (b.haz.length < hzs.n && tries < 500) {
+    tries = 0; n = 0; var nh = Math.round(hzs.n * frac);
+    while (n < nh && tries < 500) {
       tries++;
-      var hz = { k: env.hazard, x: 100 + rng() * (W - 200), y: 100 + rng() * (H - 200), t: 2 + rng() * 7, every: 0, r: 0 };
+      var hz = { k: env.hazard, x: x0 + 100 + rng() * (w - 200), y: y0 + 100 + rng() * (h - 200), t: 2 + rng() * 7, every: 0, r: 0 };
       if (hz.k === 'spore') hz.every = 9 + rng() * 4;
       else if (hz.k === 'pylon') hz.every = 8 + rng() * 3;
       else hz.r = 115 + rng() * 30;
       ok = true;
       for (i = 0; i < pts.length; i++) if (dist(hz, pts[i]) < (hz.r || 60) + 90) ok = false;
       for (i = 0; i < b.haz.length; i++) if (dist(hz, b.haz[i]) < hzs.gap) ok = false;
-      if (ok) b.haz.push(hz);
+      if (ok) { b.haz.push(hz); n++; }
     }
   }
-  return b;
+}
+
+/* ------------------------------------------------------------------ new ground */
+/* a won field can open up, one strip of D.GROW at a time, on the zone types that take ground */
+Sim.canGrow = function (b) {
+  return (b.type === 'clear' || b.type === 'demolish' || b.type === 'boss') && b.grown < D.GROW.length && b.phase === 'fight' && b.alive0 > 0 && b.extractT < 0;
 };
+function grow(b) {
+  var st = D.GROW[b.grown], rng = b.rng, ox = b.W, oy = b.H, pts = [], minD = 300, tries = 0, p, ok, i, k;
+  b.W += st.dx; b.H += st.dy; b.grown++; b.secured = true;
+  var x0 = st.dx ? ox : 0, y0 = st.dx ? 0 : oy, x1 = b.W, y1 = b.H;
+  while (pts.length < st.camps && tries < 3000) {
+    tries++;
+    p = { x: x0 + 110 + rng() * (x1 - x0 - 220), y: y0 + 100 + rng() * (y1 - y0 - 200) };
+    ok = true;
+    for (i = 0; i < pts.length; i++) if (dist(p, pts[i]) < minD) ok = false;
+    if (ok) pts.push(p);
+    if (tries % 300 === 0) minD *= 0.9;
+  }
+  /* the nearest camp wakes first; the farthest holds a structure, as a cleared zone's camps do */
+  pts.sort(function (q, r) { return hyp(q.x - b.cx, q.y - b.cy) - hyp(r.x - b.cx, r.y - b.cy); });
+  var budget = b.budget1 * T.growBudget * (1 + T.growStep * (b.grown - 1));
+  for (k = 0; k < pts.length; k++) {
+    var ci = b.camps.length, share = budget / pts.length * (0.8 + 0.4 * rng());
+    b.camps.push({ x: pts[k].x, y: pts[k].y, awake: false, wakeAt: b.t + T.growWake + k * T.growWakeEvery, ground: b.grown });
+    if (k === pts.length - 1) makeEnemy(b, b.fac.struct, pts[k].x, pts[k].y, ci);
+    fillCamp(b, ci, share);
+    fx(b, { k: 'ring', x: pts[k].x, y: pts[k].y, r: 90, c: '#ffb347' });
+  }
+  dress(b, x0, y0, x1, y1, pts.concat(troopers(b)), (x1 - x0) * (y1 - y0) / (W * H));
+  b.timeout = Math.max(b.timeout, b.t) + T.growTime;
+  b.stats.grown = b.grown;
+  fx(b, { k: 'text', x: b.cx, y: b.cy - 40, s: 'NEW GROUND TO THE ' + st.side.toUpperCase(), c: '#ffb347' });
+  /* Fleet backs the push the way it backs a beaten wave: command points, and a supply drop beside the squad */
+  b.cp = Math.min(b.cpMax, b.cp + T.growCp);
+  var sa = rng() * 6.283;
+  dropItem(b, clamp(b.cx + Math.cos(sa) * 60, 30, b.W - 30), clamp(b.cy + Math.sin(sa) * 60, 30, b.H - 30), null);
+  fx(b, { k: 'text', x: b.cx, y: b.cy - 62, s: '+' + T.growCp + ' CP', c: '#7fe1ff' });
+}
+/* every hostile is down after a push: field experience for everyone standing; the pay comes in the debrief */
+function groundTaken(b) {
+  b.groundClear = b.grown;
+  for (var i = 0; i < b.units.length; i++) { var u = b.units[i]; if (u.alive && u.kind === 'trooper') fieldXp(b, u, T.fieldWave); }
+  fx(b, { k: 'text', x: b.cx, y: b.cy - 40, s: 'NEW GROUND TAKEN', c: '#6fd69a' });
+}
 
 function pickUnit(b, left, noCat) {
   var us = b.fac.units, keys = Object.keys(us), tot = 0, list = [], i, d;
@@ -302,7 +355,7 @@ function fillCamp(b, ci, share) {
     var k = pickUnit(b, share + 0.5);
     if (!k) break;
     var a = b.rng() * 6.283, rr = 34 + b.rng() * 60;
-    makeEnemy(b, k, clamp(c.x + Math.cos(a) * rr, 20, W - 20), clamp(c.y + Math.sin(a) * rr, 20, H - 20), ci);
+    makeEnemy(b, k, clamp(c.x + Math.cos(a) * rr, 20, b.W - 20), clamp(c.y + Math.sin(a) * rr, 20, b.H - 20), ci);
     share -= b.fac.units[k].cost;
   }
 }
@@ -806,7 +859,7 @@ function launch(b, u, tx, ty, dmg, rad, dtype, kind) {
 /* one landing zone a call: the first pod's, then each extra pod's. The pods fall together once every one has its zone. */
 Sim.deploy = function (b, x, y) {
   if (b.phase !== 'deploy') return false;
-  b.lzs.push({ x: clamp(x, 60, W - 60), y: clamp(y, 60, H - 60) });
+  b.lzs.push({ x: clamp(x, 60, b.W - 60), y: clamp(y, 60, b.H - 60) });
   if (b.lzs.length <= b.wings.length) return false;
   b.phase = 'fight';
   dropPod(b, b.lzs[0].x, b.lzs[0].y, 'squad', b.squad);
@@ -818,7 +871,7 @@ Sim.resetLZ = function (b) { if (b.phase === 'deploy') b.lzs = []; };
 
 function dropPod(b, x, y, kind, load) {
   if (b.wind) { x += b.wind.x; y += b.wind.y; }
-  x = clamp(x, 40, W - 40); y = clamp(y, 40, H - 40);
+  x = clamp(x, 40, b.W - 40); y = clamp(y, 40, b.H - 40);
   var p = { x: x, y: y, t: 0, dur: T.dropTime, kind: kind, load: load, landed: false, out: 0, outT: 0.35 };
   b.pods.push(p);
   fx(b, { k: 'poddrop', x: x, y: y });
@@ -856,7 +909,7 @@ Sim.call = function (b, id, x, y, ang) {
   var why = Sim.canCall(b, id);
   if (why) return why;
   var s = D.SUPPORT[id];
-  x = clamp(x, 20, W - 20); y = clamp(y, 20, H - 20);
+  x = clamp(x, 20, b.W - 20); y = clamp(y, 20, b.H - 20);
   var sc = Sim.scatter(b, id);
   if (sc > 0) { var a = b.rng() * 6.283, rr = b.rng() * sc; x += Math.cos(a) * rr; y += Math.sin(a) * rr; }
   /* the ship's upgrades for this call-in: more power each level, a shorter recharge, and evolutions at levels 3 and 6 */
@@ -963,14 +1016,14 @@ function known(b, id) {
 }
 /* keeps a post on the map and out of a toxic pool */
 function safePost(b, x, y) {
-  x = clamp(x, 16, W - 16); y = clamp(y, 16, H - 16);
+  x = clamp(x, 16, b.W - 16); y = clamp(y, 16, b.H - 16);
   for (var i = 0; i < b.zones.length; i++) {
     var z = b.zones[i], d = hyp(x - z.x, y - z.y);
     if (z.kind !== 'toxic' || d >= z.r + 16) continue;
     var dx = d < 1 ? 1 : (x - z.x) / d, dy = d < 1 ? 0 : (y - z.y) / d;
     x = z.x + dx * (z.r + 16); y = z.y + dy * (z.r + 16);
-    if (x < 16 || x > W - 16) x = clamp(2 * z.x - x, 16, W - 16);
-    if (y < 16 || y > H - 16) y = clamp(2 * z.y - y, 16, H - 16);
+    if (x < 16 || x > b.W - 16) x = clamp(2 * z.x - x, 16, b.W - 16);
+    if (y < 16 || y > b.H - 16) y = clamp(2 * z.y - y, 16, b.H - 16);
   }
   return { x: x, y: y };
 }
@@ -1320,7 +1373,7 @@ function stepWorld(b, dt) {
       var near = b.units.filter(function (u) { return u.alive && !u.hidden && !u.idle; });
       if (near.length) {
         var dv = near[Math.floor(rng() * near.length)];
-        strike(b, { k: 'debris', x: clamp(dv.x + (rng() - 0.5) * 160, 30, W - 30), y: clamp(dv.y + (rng() - 0.5) * 160, 30, H - 30), rad: 52, dmg: 58, dtype: 'explosive', delay: 2.2, side: -1, dur: 0 });
+        strike(b, { k: 'debris', x: clamp(dv.x + (rng() - 0.5) * 160, 30, b.W - 30), y: clamp(dv.y + (rng() - 0.5) * 160, 30, b.H - 30), rad: 52, dmg: 58, dtype: 'explosive', delay: 2.2, side: -1, dur: 0 });
       }
     }
   }
@@ -1345,7 +1398,7 @@ function spawnWave(b) {
     var d = b.fac.units[k];
     if (d.spd === 0 || d.ai === 'artillery' || d.ai === 'sniper') { left -= 0.5; continue; }
     var t = clamp(t0 + (rng() - 0.5) * 0.3, 0.05, 0.95), x, y;
-    if (side === 0) { x = t * W; y = 14; } else if (side === 1) { x = W - 14; y = t * H; } else if (side === 2) { x = t * W; y = H - 14; } else { x = 14; y = t * H; }
+    if (side === 0) { x = t * b.W; y = 14; } else if (side === 1) { x = b.W - 14; y = t * b.H; } else if (side === 2) { x = t * b.W; y = b.H - 14; } else { x = 14; y = t * b.H; }
     var u = makeEnemy(b, k, x, y, -1);
     u.idle = false; u.wv = 1;
     left -= d.cost;
@@ -1371,7 +1424,7 @@ function endlessStep(b, dt) {
     fx(b, { k: 'text', x: b.cx, y: b.cy - 40, s: 'WAVE ' + b.wave + ' CLEARED', c: '#6fd69a' });
     for (i = 0; i < us.length; i++) if (us[i].alive && us[i].kind === 'trooper') fieldXp(b, us[i], T.fieldWave);
     var a = b.rng() * 6.283;
-    dropItem(b, clamp(b.cx + Math.cos(a) * 60, 30, W - 30), clamp(b.cy + Math.sin(a) * 60, 30, H - 30), null);
+    dropItem(b, clamp(b.cx + Math.cos(a) * 60, 30, b.W - 30), clamp(b.cy + Math.sin(a) * 60, 30, b.H - 30), null);
   } else if (b.waveT <= 0) { beatWave(b); endlessWave(b); }      /* the squad held through it: the next wave does not wait */
 }
 
@@ -1422,10 +1475,10 @@ function waveScale(u, n) {
 
 function edgePoint(b, side, t) {
   t = clamp(t + (b.rng() - 0.5) * 0.3, 0.05, 0.95);
-  if (side === 0) return { x: t * W, y: 14 };
-  if (side === 1) return { x: W - 14, y: t * H };
-  if (side === 2) return { x: t * W, y: H - 14 };
-  return { x: 14, y: t * H };
+  if (side === 0) return { x: t * b.W, y: 14 };
+  if (side === 1) return { x: b.W - 14, y: t * b.H };
+  if (side === 2) return { x: t * b.W, y: b.H - 14 };
+  return { x: 14, y: t * b.H };
 }
 
 /* experience earned inside an endless drop: each field level makes the trooper stronger on the spot, every second one adds a power */
@@ -1469,7 +1522,7 @@ function dropItem(b, x, y, k) {
     r = b.rng() * tot;
     for (i = 0; i < D.ITEM_ORDER.length; i++) { k = D.ITEM_ORDER[i]; r -= D.ITEMS[k].w; if (r <= 0) break; }
   }
-  var it = { id: b.nextId++, k: k, x: clamp(x, 20, W - 20), y: clamp(y, 20, H - 20), t: 0, life: T.itemLife };
+  var it = { id: b.nextId++, k: k, x: clamp(x, 20, b.W - 20), y: clamp(y, 20, b.H - 20), t: 0, life: T.itemLife };
   b.items.push(it);
   return it;
 }
@@ -1645,7 +1698,7 @@ function hunt(b, s, dt) {
   var dx = o.x - s.x, dy = o.y - s.y, d = hyp(dx, dy);
   if (d < 1) return;
   var st = Math.min(d, s.hunt * dt);
-  s.x = clamp(s.x + dx / d * st, 40, W - 40); s.y = clamp(s.y + dy / d * st, 40, H - 40);
+  s.x = clamp(s.x + dx / d * st, 40, b.W - 40); s.y = clamp(s.y + dy / d * st, 40, b.H - 40);
   s.moved = (s.moved || 0) + st;
 }
 
@@ -1837,7 +1890,7 @@ function collide(b) {
       u.x -= dx / d * push * a; u.y -= dy / d * push * a;
       v.x += dx / d * push * (1 - a); v.y += dy / d * push * (1 - a);
     }
-    if (!fixed) { u.x = clamp(u.x, 10, W - 10); u.y = clamp(u.y, 10, H - 10); }
+    if (!fixed) { u.x = clamp(u.x, 10, b.W - 10); u.y = clamp(u.y, 10, b.H - 10); }
   }
 }
 
@@ -2297,7 +2350,7 @@ function useAbility(b, u, R) {
         if (nq > k) { k = nq; o = q; }
       }
       if (o && k >= 3) {
-        var ja = Math.atan2(u.y - o.y, u.x - o.x), lx = clamp(o.x + Math.cos(ja) * (o.r + 14), 14, W - 14), ly = clamp(o.y + Math.sin(ja) * (o.r + 14), 14, H - 14), lr = 70 * u.bd.abRad;
+        var ja = Math.atan2(u.y - o.y, u.x - o.x), lx = clamp(o.x + Math.cos(ja) * (o.r + 14), 14, b.W - 14), ly = clamp(o.y + Math.sin(ja) * (o.r + 14), 14, b.H - 14), lr = 70 * u.bd.abRad;
         fx(b, { k: 'tracer', x1: u.x, y1: u.y, x2: lx, y2: ly, c: '#ff8fb0', w: 2, m: 1 });
         u.x = lx; u.y = ly; u.a = Math.atan2(o.y - ly, o.x - lx);
         fx(b, { k: 'boom', x: lx, y: ly, r: lr, c: 'explosive' });
@@ -2484,7 +2537,7 @@ function enemyAI(b, u, dt) {
         v = pickTrooper(b, u);
         if (v) {
           u.hidden = true; u.hT = 1.2; u.bt = 9;
-          u.dx = clamp(v.x + (b.rng() - 0.5) * 40, 14, W - 14); u.dy = clamp(v.y + (b.rng() - 0.5) * 40, 14, H - 14);
+          u.dx = clamp(v.x + (b.rng() - 0.5) * 40, 14, b.W - 14); u.dy = clamp(v.y + (b.rng() - 0.5) * 40, 14, b.H - 14);
           fx(b, { k: 'dig', x: u.x, y: u.y }); fx(b, { k: 'digwarn', x: u.dx, y: u.dy });
           return;
         }
@@ -2496,7 +2549,7 @@ function enemyAI(b, u, dt) {
         v = pickTrooper(b, u);
         if (v) {
           fx(b, { k: 'blink', x: u.x, y: u.y });
-          u.x = clamp(v.x + (b.rng() - 0.5) * 50, 14, W - 14); u.y = clamp(v.y + (b.rng() - 0.5) * 50, 14, H - 14);
+          u.x = clamp(v.x + (b.rng() - 0.5) * 50, 14, b.W - 14); u.y = clamp(v.y + (b.rng() - 0.5) * 50, 14, b.H - 14);
           fx(b, { k: 'blink', x: u.x, y: u.y });
           u.bt = 7; u.cd = 0.6; tgt = v; d = dist(u, tgt) - tgt.r;
         }
@@ -2561,7 +2614,7 @@ function special(b, u, s, tgt) {
       for (i = 0; i < b.units.length; i++) if (b.units[i].alive && b.units[i].from === u.id) n++;
       for (i = 0; i < s.n && n + i < 9; i++) {
         a = rng() * 6.283;
-        var e = makeEnemy(b, s.unit, clamp(u.x + Math.cos(a) * (u.r + 12), 14, W - 14), clamp(u.y + Math.sin(a) * (u.r + 12), 14, H - 14), -1);
+        var e = makeEnemy(b, s.unit, clamp(u.x + Math.cos(a) * (u.r + 12), 14, b.W - 14), clamp(u.y + Math.sin(a) * (u.r + 12), 14, b.H - 14), -1);
         e.from = u.id; e.idle = false; e.cost = e.cost * 0.4;
         fx(b, { k: 'emerge', x: e.x, y: e.y });
       }
@@ -2584,7 +2637,7 @@ function special(b, u, s, tgt) {
       if (v) {
         fx(b, { k: 'blink', x: u.x, y: u.y });
         a = rng() * 6.283;
-        u.x = clamp(v.x + Math.cos(a) * 130, 40, W - 40); u.y = clamp(v.y + Math.sin(a) * 130, 40, H - 40);
+        u.x = clamp(v.x + Math.cos(a) * 130, 40, b.W - 40); u.y = clamp(v.y + Math.sin(a) * 130, 40, b.H - 40);
         fx(b, { k: 'blink', x: u.x, y: u.y });
       }
       break;
@@ -2604,7 +2657,8 @@ function check(b, dt) {
   }
   b.enemies = e; b.keysLeft = keys; b.bossAlive = boss;
   var won = false;
-  if (b.type === 'clear') won = e === 0;
+  if (b.grown > 0) won = e === 0;      /* after a push: every hostile on the field, old ground and new */
+  else if (b.type === 'clear') won = e === 0;
   else if (b.type === 'boss') {
     /* the boss is dead with hostiles left: ask whether to take the win or clear the field */
     if (!boss && !b.bossDown) { b.bossDown = true; if (e > 0 && b.askClear) b.ask = 'boss'; }
@@ -2613,9 +2667,14 @@ function check(b, dt) {
   }
   else if (b.type === 'demolish') won = keys === 0;
   else if (b.type === 'hold') won = b.holdT >= T.holdTime;
-  if (won) return finish(b, 'won');
-  /* once the boss is dead the zone is won, whatever happens while the field is cleared */
-  var held = b.type === 'boss' && b.bossDown;
+  if (won) {
+    if (b.grown > b.groundClear) groundTaken(b);
+    /* the zone is won: new ground may open beyond it (a marked structure zone can still have hostiles about) */
+    if (b.askGrow && Sim.canGrow(b) && (e === 0 || b.type === 'demolish')) { b.secured = true; b.ask = 'grow'; return; }
+    return finish(b, 'won');
+  }
+  /* once the boss is dead, or new ground has opened, the zone is won whatever happens next */
+  var held = b.secured || (b.type === 'boss' && b.bossDown);
   if (b.extractT >= 0) {
     b.extractT -= dt;
     if (b.extractT <= 0 && b.alive0 > 0) return finish(b, held || b.type === 'endless' ? 'won' : 'extracted');
@@ -2628,11 +2687,12 @@ function check(b, dt) {
       b.wipeT = T.wipeGrace;
     } else { b.wipeT -= dt; if (b.wipeT <= 0) return finish(b, held ? 'won' : 'lost'); }
   } else b.wipeT = -1;
-  if (b.t > T.timeout && b.type !== 'endless') finish(b, held ? 'won' : 'lost');
+  if (b.t > b.timeout && b.type !== 'endless') finish(b, held ? 'won' : 'lost');
 }
 
-/* the answer to a boss zone's question: true clears the field for more, false takes the win now */
+/* the answer to a boss zone's question (true clears the field for more), or to new ground (true pushes into it); false takes the win now */
 Sim.answer = function (b, clear) {
+  if (b.ask === 'grow') { b.ask = null; if (clear && Sim.canGrow(b)) grow(b); else finish(b, 'won'); return; }
   if (b.ask !== 'boss') return;
   b.ask = null; b.clearing = !!clear;
   if (clear) fx(b, { k: 'text', x: b.cx, y: b.cy - 34, s: 'CLEAR THE FIELD', c: '#ffd24a' });
@@ -2671,7 +2731,7 @@ Sim.summary = function (b) {
     result: b.result, t: Math.round(b.t), kills: b.kills, left: b.enemies, lost: b.lost, sent: b.deployed.length,
     cpEnd: Math.round(b.cp * 10) / 10, calls: st.calls, ff: st.tookAll > 0 ? st.ff / st.tookAll : 0, top: top,
     lzCamps: st.lzCamps, bossHp: boss ? boss.hp / boss.max : -1, keysLeft: b.keysLeft || 0, holdT: Math.round(b.holdT || 0),
-    timeout: b.result === 'lost' && b.t > T.timeout, weather: b.weather, powers: st.powers, orders: st.orders,
+    timeout: b.result === 'lost' && b.t > b.timeout, weather: b.weather, grown: b.grown, ground: b.groundClear, powers: st.powers, orders: st.orders,
     squad: b.deployed.map(function (u) { return u.tr.id; }), waves: b.survived || 0
   };
 };
@@ -2679,10 +2739,10 @@ Sim.summary = function (b) {
 /* ------------------------------------------------------------------ automatic fire control */
 Sim.suggestLZ = function (b) {
   var best = null, bs = -1e9, x, y, i;
-  for (x = 100; x <= W - 100; x += 60) for (y = 100; y <= H - 100; y += 60) {
+  for (x = 100; x <= b.W - 100; x += 60) for (y = 100; y <= b.H - 100; y += 60) {
     var d1 = 1e9, d2 = 1e9;
     for (i = 0; i < b.camps.length; i++) { var d = hyp(b.camps[i].x - x, b.camps[i].y - y); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
-    var sc = b.type === 'endless' ? -hyp(x - W / 2, y - H / 2) : b.type === 'hold' ? d1 : -Math.abs(d1 - 290) + 0.35 * Math.min(d2, 700);
+    var sc = b.type === 'endless' ? -hyp(x - b.W / 2, y - b.H / 2) : b.type === 'hold' ? d1 : -Math.abs(d1 - 290) + 0.35 * Math.min(d2, 700);
     if (b.lzs.length) {
       var wx0 = b.wind ? b.wind.x : 0, wy0 = b.wind ? b.wind.y : 0;
       sc = Math.min(d1, 320) * 0.5 - Math.abs(hyp(b.lzs[0].x + wx0 - x, b.lzs[0].y + wy0 - y) - 210);
@@ -2694,7 +2754,7 @@ Sim.suggestLZ = function (b) {
     if (sc > bs) { bs = sc; best = { x: x, y: y }; }
   }
   if (b.wind && best) { best.x -= b.wind.x; best.y -= b.wind.y; }
-  return best || { x: W / 2, y: H / 2 };
+  return best || { x: b.W / 2, y: b.H / 2 };
 };
 
 function clusterValue(b, x, y, rad, ffOn) {
@@ -2808,7 +2868,7 @@ Sim.autoplay = function (spec, opts) {
   while (b.phase === 'deploy' && lzGuard++ < 10) { lz = Sim.suggestLZ(b); Sim.deploy(b, lz.x, lz.y); }
   var dt = 1 / 20, thinkT = 0, guard = 0, cap = spec.type === 'endless' ? 3600 : 700, want = opts.waves === undefined ? T.endlessMin : opts.waves;
   while (b.phase === 'fight' && guard++ < 20 * cap) {
-    if (b.ask) Sim.answer(b, !!opts.clearField);
+    if (b.ask) Sim.answer(b, b.ask === 'grow' ? b.grown < (opts.grow === true ? D.GROW.length : opts.grow || 0) : !!opts.clearField);      /* opts.grow: true, or how many strips to push into */
     if (b.type === 'endless' && b.survived >= want && b.extractT < 0) Sim.extract(b);
     Sim.step(b, dt);
     thinkT -= dt;

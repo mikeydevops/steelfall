@@ -734,7 +734,7 @@ Game.recordsCsv = function (G) {
 Game.finish = function (G, z, b) {
   var rep = Sim.report(b), won = b.result === 'won', endless = z.type === 'endless', replay = Game.isReplay(G, z), day0 = G.day;
   Game.recs(G);
-  var out = { medsUsed: b.stats.meds || 0, droneFetch: b.stats.droneFetch || 0, result: b.result, lines: [], rq: 0, bonus: 0, zone: z.name, kills: b.kills, time: Math.round(b.t), newWorld: null, campaignWon: false, replacements: 0, sent: [], back: [], threat: 0, streak: 0, notes: [], say: [], replay: replay };
+  var out = { medsUsed: b.stats.meds || 0, droneFetch: b.stats.droneFetch || 0, result: b.result, lines: [], rq: 0, bonus: 0, zone: z.name, kills: b.kills, time: Math.round(b.t), newWorld: null, campaignWon: false, replacements: 0, sent: [], back: [], threat: 0, streak: 0, notes: [], say: [], replay: replay, grown: b.grown || 0, groundClear: b.groundClear || 0 };
   var base = won ? T.kiaWin : (b.result === 'extracted' || endless ? T.kiaExtract : T.kiaLose);
   var fresh = {}, anyDown = false;
   var mentors = rep.map(function (r) { return Game.byId(G, r.id); }).filter(function (t) { return t && t.feats.indexOf('mentor') >= 0; });
@@ -752,7 +752,7 @@ Game.finish = function (G, z, b) {
     /* healing pays toward promotion the way kills do, so a Medic keeps pace with the fighters */
     var healXp = Math.min(T.xpHealCap, Math.floor(r.healed * T.xpHeal)) + (r.revived || 0) * T.xpRevive;
     var bd = Sim.build(t), mul = bd.xp * (mentors.some(function (m) { return m !== t; }) ? 1.1 : 1);
-    var xp = Math.round((T.xpDeploy + Math.min(T.xpKillCap * (endless ? 4 : 1), r.kills * T.xpKill) + healXp + (won ? T.xpWin : 0) + (endless ? T.xpWave * (b.survived || 0) : 0)) * mul);
+    var xp = Math.round((T.xpDeploy + Math.min(T.xpKillCap * (endless ? 4 : 1 + (b.grown || 0)), r.kills * T.xpKill) + healXp + (won ? T.xpWin + T.growXp * (b.groundClear || 0) : 0) + (endless ? T.xpWave * (b.survived || 0) : 0)) * mul);
     var line = { id: t.id, name: t.name, cls: t.cls, kills: r.kills, dealt: r.dealt, healed: r.healed, revived: r.revived || 0, svcAdd: r.svcAdd || 0, healXp: healXp, xpMul: mul, xp: xp, lvlUp: false, lvls: 0, status: 'ok', days: 0, lvl: t.lvl, flvl: r.flvl || 0 };
     if (r.downed) {
       anyDown = true;
@@ -844,7 +844,8 @@ Game.finish = function (G, z, b) {
     out.rq = replay ? Game.replayPay(G, z) : Game.reward(G, z);
     if (!anyDown) { out.bonus = Math.round(out.rq * 0.15); }
     if (b.fieldClear) out.clearRq = Math.round(out.rq * T.clearPay);
-    G.rq += out.rq + out.bonus + (out.clearRq || 0);
+    if (b.groundClear) out.groundRq = Math.round(out.rq * T.growPay * b.groundClear);      /* new ground taken */
+    G.rq += out.rq + out.bonus + (out.clearRq || 0) + (out.groundRq || 0);
     if (!replay) G.streak = 0;
     var first = !G.done[z.id];
     G.done[z.id] = true;

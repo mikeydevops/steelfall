@@ -5,6 +5,8 @@ var SF = root.SF = root.SF || {};
 var D = SF.D = {};
 
 D.W = 1280; D.H = 720;
+/* a won field can open up: each strip of new ground in turn (east of the field, then south under all of it), with its camps */
+D.GROW = [{ dx: 640, dy: 0, camps: 2, side: 'east' }, { dx: 0, dy: 400, camps: 3, side: 'south' }];
 
 D.TUNE = {
   extraPod: 0.06, bunks: 4, autoKeep: 150,
@@ -38,6 +40,11 @@ D.TUNE = {
   captain: 150,            // requisition to promote a First Lieutenant to Captain (every step is in D.OFFICER)
   calmCost: 45, calmBy: 2, // a decoy raid: pay to pull threat down
   clearPay: 0.3,           // clearing the field after a boss falls pays this much more requisition
+  /* new ground: a won field opens up for those who push on (D.GROW) */
+  growBudget: 0.55, growStep: 0.3,  // hostiles in a strip of new ground, as a share of a clear zone's; each later strip carries 30% more
+  growPay: 0.35, growXp: 15,        // per strip cleared: this share of the zone's pay on top, and promotion points for each trooper
+  growTime: 150, growWake: 28, growWakeEvery: 14,   // seconds added to the clock per strip; when its nearest camp wakes on its own, and the gap to the next
+  growCp: 2,                // command points Fleet adds for each push, which also lands a supply drop by the squad
   psiDmg: 2.5,             // a hostile under Dominate hits its own side this much harder than it hits the squad
   /* evolving enemies */
   evoTime: 30, evoNext: 1.5,      // seconds awake before a hostile evolves, and how much longer the second change takes

@@ -23,6 +23,9 @@ function saveSet() { try { store.setItem(SET_KEY, JSON.stringify(S.set)); } catc
 function saveGame() { if (S.G && !S.G.skirmish) { S.G.at = Date.now(); Game.save(S.G, store, S.slot); } }
 function rank(t) { return Game.rankOf(t) + ' ' + t.name; }      /* NCO rank by level, or the officer rank for a commissioned officer */
 function count(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+/* the field's size now: it grows when new ground opens */
+function fW() { return S.b ? S.b.W || D.W : D.W; }
+function fH() { return S.b ? S.b.H || D.H : D.H; }
 function cls3(k) { return D.CODE[k]; }
 function chip(k) { return '<span class="chip" style="background:' + D.CLASSES[k].color + '">' + cls3(k) + '</span>'; }
 function pips(n, of) { var h = ''; for (var i = 0; i < of; i++) h += '<i class="' + (i < n ? 'on' : '') + '"></i>'; return h; }
@@ -866,7 +869,7 @@ VIEW.battle = function () {
 
 VIEW.debrief = function () {
   var r = S.report, G = S.G, won = r.result === 'won';
-  var title = r.endless ? (won ? count(r.waves, 'wave') + ' beaten' : 'Overrun') : won ? (r.replay ? 'Cleared again' : 'Zone cleared') : r.result === 'extracted' ? 'Extracted' : 'Squad lost';
+  var title = r.endless ? (won ? count(r.waves, 'wave') + ' beaten' : 'Overrun') : won ? (r.groundClear ? 'New ground taken' : r.replay ? 'Cleared again' : 'Zone cleared') : r.result === 'extracted' ? 'Extracted' : 'Squad lost';
   var again = S.zone && (S.zone.type === 'endless' || r.replay || (!won && (G.skirmish || !G.done[S.zone.id])));
   var big = r.sector ? sectorPanel(r) : r.liberated ? worldPanel(r) : '';
   var h = '<main class="page debrief res-' + r.result + '">' + big + '<div class="dhead">' + (won && !big ? celeBanner('mission', title, 'Victory', [r.hue || 30]) : '<h1>' + title + '</h1>') +
@@ -882,7 +885,7 @@ VIEW.debrief = function () {
   h += '<div class="dfoot">';
   if (!G.skirmish) {
     if (r.endless) h += '<p><b>+' + r.rq + ' RQ</b> banked from ' + count(r.waves, 'wave') + ' beaten' + (won ? '' : ', all of it kept though the squad was overrun') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '. Threat and the zones are as they were.</p>';
-    else if (won) h += '<p><b>+' + r.rq + ' RQ</b>' + (r.replay ? ', half pay for a zone cleared before,' : '') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '.' + (r.clearRq ? ' <b>+' + r.clearRq + ' RQ</b> for clearing the field after the target fell.' : '') + (r.replay ? ' Full experience. Threat, the losing streak and the zones are as they were.' : '') + '</p>';
+    else if (won) h += '<p><b>+' + r.rq + ' RQ</b>' + (r.replay ? ', half pay for a zone cleared before,' : '') + (r.bonus ? ' and <b>+' + r.bonus + ' RQ</b> for bringing everyone home on their feet' : '') + '.' + (r.clearRq ? ' <b>+' + r.clearRq + ' RQ</b> for clearing the field after the target fell.' : '') + (r.groundRq ? ' <b>+' + r.groundRq + ' RQ</b> for new ground taken' + (r.groundClear > 1 ? ', ' + r.groundClear + ' stretches of it' : '') + '.' : '') + (r.grown > (r.groundClear || 0) ? ' The last stretch of new ground still had hostiles on it, so it paid nothing more.' : '') + (r.replay ? ' Full experience. Threat, the losing streak and the zones are as they were.' : '') + '</p>';
     else if (r.replay) h += '<p>' + esc(r.zone) + ' was cleared before, so this costs nothing but what it cost the troopers. Threat, the losing streak and the zones are as they were.</p>';
     else if (r.streak >= T.easeAt && r.threat <= 0) h += '<p><b>' + count(r.streak, 'drop') + ' lost in a row.</b> They think you are finished and ease off. Threat ' + (r.threat < 0 ? 'falls to ' : 'stays at ') + r.threatNow + '. Waiting for the wounded adds no threat until your next win.</p>';
     else h += '<p>The zone is still theirs, and they know you are coming. Threat ' + (r.threat > 0 ? 'rises to ' + r.threatNow : 'stays at ' + r.threatNow + ', as high as it goes') + '.</p>';
@@ -946,6 +949,8 @@ var HOW = '<h2>How to play</h2>' +
   'Every world has its story on the Sector screen and every zone a briefing line; each zone won recovers a log, and a freed world shows what came after. ' +
   'Hostiles evolve: one left awake for ' + T.evoTime + ' seconds, or one that downs a trooper, becomes Evolved, with ' + Math.round((T.evoHp - 1) * 100) + '% more health, ' + Math.round((T.evoDmg - 1) * 100) + '% more damage and its faction\'s trait: the Brood regrow, the Severed bolt on plate, the Choir refit shields, the Veiled speed up. Later it can become an Apex. From tier 9 every faction fields a catalyst (Mutagen, Armorer, Refit Node, Shaper) that makes those near it change ' + T.evoAuraMul + ' times as fast: one to a fight, two from tier ' + T.catCap2 + ', and never in a wave. On a hold, and in any wave, hostiles change at half pace. On the four outer worlds they change 30% faster and the boss arrives already evolved, with half the usual boost. ' +
   'Between drops the enemy adapts: once one damage type has been half or more of what hurt a faction lately, that faction takes ' + Math.round(T.adaptCut * 100) + '% less of it, until another type takes the lead. The briefing and the Sector screen show both.</p>' +
+  '<p><b>22. New ground.</b> Clear a zone, bring down its boss with the field empty, or destroy every marked structure, and the drop pauses: Take the win now, or Push into new ground. Pushing grows the map ' + D.GROW.map(function (g) { return 'to the ' + g.side; }).join(', then ') + ', with fresh camps, cover and hazards; the view pulls back to take it in, and on a small screen it pans over to show it first. ' +
+  'The win is already yours, so Extract, a wipe or the clock only end the drop early. Each stretch cleared pays ' + Math.round(T.growPay * 100) + '% more requisition and ' + T.growXp + ' more experience a trooper, with ' + T.growTime + ' more seconds on the clock; Fleet adds ' + T.growCp + ' command points and a supply drop for each push. Holds and endless waves keep their field.</p>' +
   '<p><b>Saves.</b> The title screen has four save slots. A slot can be named, copied into an empty slot, written to a file, and read back in from that file. A file that is not a Steelfall campaign changes nothing.</p>' +
   '<p class="dim">Keys: 1 to 9 and 0 pick a call-in (Shift and the number makes it a priority), M uses a medipack, R or the wheel turns an air strike or the formation, Esc steps back, Space pauses, F changes speed, A hands fire control to the ship. Q Push, W Hold, E Screen, G Escort, Tab next trooper, C the whole squad, H everyone holds or pushes, Enter drops the pod.</p>';
 
@@ -1270,6 +1275,8 @@ var ACT = {
   sup: function (d) { pickSupport(d.id); },
   bosswin: function () { if (S.b) { Sim.answer(S.b, false); hud(true); } },
   bossclear: function () { if (S.b) { Sim.answer(S.b, true); toast('Clearing the field. The win is already yours.'); hud(true); } },
+  growwin: function () { if (S.b) { Sim.answer(S.b, false); hud(true); } },
+  growpush: function () { if (S.b) { Sim.answer(S.b, true); toast('Pushing into new ground. The win is already yours.'); hud(true); } },
   rot: function () {
     var b = S.b;
     if (b && b.phase === 'deploy') { if (b.lzs.length) return; if (S.ui.lz) { b.face += Math.PI / 12; S.ui.faceManual = true; hud(true); } else toast('Set the landing zone on the map first.'); return; }
@@ -1416,7 +1423,7 @@ function pickTrooper(id, add) {
 function landPoint() { var b = S.b, z = S.ui.lz; return z ? { x: z.x + (b.wind ? b.wind.x : 0), y: z.y + (b.wind ? b.wind.y : 0) } : null; }
 function pinLZ(x, y) {
   var b = S.b;
-  S.ui.lz = { x: Math.max(60, Math.min(D.W - 60, x)), y: Math.max(60, Math.min(D.H - 60, y)) };
+  S.ui.lz = { x: Math.max(60, Math.min(fW() - 60, x)), y: Math.max(60, Math.min(fH() - 60, y)) };
   S.ui.mx = S.ui.lz.x; S.ui.my = S.ui.lz.y;
   var l = landPoint();
   if (!S.ui.faceManual && !b.lzs.length) b.face = Sim.autoFace(b, l.x, l.y);      /* the formation faces from the first pod only */
@@ -1509,7 +1516,7 @@ function pMove(e) {
 }
 function aimAt(p) {
   var w = R.toWorld(p.x, p.y), b = S.b;
-  S.ui.mx = Math.max(0, Math.min(D.W, w.x)); S.ui.my = Math.max(0, Math.min(D.H, w.y));
+  S.ui.mx = Math.max(0, Math.min(fW(), w.x)); S.ui.my = Math.max(0, Math.min(fH(), w.y));
   if (S.ui.sid && D.SUPPORT[S.ui.sid].line && !S.ui.angManual) S.ui.ang = Math.atan2(S.ui.my - b.cy, S.ui.mx - b.cx) + Math.PI / 2;
 }
 function pUp(e) {
@@ -1536,7 +1543,7 @@ function pUp(e) {
   w = R.toWorld(p.x, p.y);
   if (grab !== null && grab !== undefined) { pickTrooper(grab, S.touch || e.shiftKey || e.ctrlKey); return; }
   if (S.ui.arm === 'escort') { toast('Pick the trooper to escort.'); return; }
-  if (liveSel().length) { sendSel(Math.max(0, Math.min(D.W, w.x)), Math.max(0, Math.min(D.H, w.y))); return; }
+  if (liveSel().length) { sendSel(Math.max(0, Math.min(fW(), w.x)), Math.max(0, Math.min(fH(), w.y))); return; }
   if (b.phase === 'deploy') pinLZ(w.x, w.y);
 }
 function commit(x, y) {
@@ -1564,7 +1571,7 @@ function pickSupport(id) {
   var why = Sim.canCall(b, id);
   if (why) { toast(D.SUPPORT[id].name + ': ' + why.toLowerCase() + '.'); return; }
   S.ui.sid = id; S.ui.angManual = false; S.ui.arm = null;
-  if (S.touch && R.canPan()) { var vc = R.viewCenter(); S.ui.mx = Math.max(0, Math.min(D.W, vc.x)); S.ui.my = Math.max(0, Math.min(D.H, vc.y)); }
+  if (S.touch && R.canPan()) { var vc = R.viewCenter(); S.ui.mx = Math.max(0, Math.min(fW(), vc.x)); S.ui.my = Math.max(0, Math.min(fH(), vc.y)); }
   else if (S.ui.mx === undefined) { S.ui.mx = b.goal ? b.goal.x : b.cx; S.ui.my = b.goal ? b.goal.y : b.cy; }
   S.ui.ang = Math.atan2(S.ui.my - b.cy, S.ui.mx - b.cx) + Math.PI / 2;
   hud(true);
@@ -1576,6 +1583,7 @@ function objective(b) {
     var wv = b.waveLive ? 'Wave ' + b.wave + ', ' + b.enemies + ' hostile' + (b.enemies === 1 ? '' : 's') : (b.wave ? 'Wave ' + b.wave + ' beaten. Next in ' : 'First wave in ') + Math.max(0, Math.ceil(b.breakT)) + ' s';
     return wv + (b.spec.rqMul ? '. ' + b.waveRq + ' RQ banked' : '') + (b.survived >= T.endlessMin ? '. Extract when ready' : '. Extraction opens after wave ' + T.endlessMin);
   }
+  if (b.grown) return 'New ground' + (D.GROW.length > 1 ? ' ' + b.grown + ' of ' + D.GROW.length : '') + ': ' + count(b.enemies, 'hostile') + ' left. The win is already yours';
   if (b.type === 'hold') return 'Hold: ' + Math.max(0, Math.ceil(T.holdTime - b.holdT)) + ' s to go, ' + b.enemies + ' hostiles on the field';
   if (b.type === 'demolish') return b.keysLeft + ' marked structure' + (b.keysLeft === 1 ? '' : 's') + ' left, ' + b.enemies + ' hostiles';
   if (b.type === 'boss' && b.bossDown) return (b.clearing ? 'Target down. Clearing the field: ' : 'Target down, ') + b.enemies + ' hostile' + (b.enemies === 1 ? '' : 's') + ' left';
@@ -1702,27 +1710,37 @@ function hud(force) {
     else if (b.phase !== 'deploy' && adb) adb.remove();
     aim.querySelector('[data-act="cancel"]').style.display = b.phase === 'deploy' ? 'none' : '';
   }
-  /* the boss is down with hostiles left: take the win, or clear the field */
-  var bc = $('#bosscard');
-  if (b.ask === 'boss' && bc.hidden) {
-    bc.hidden = false;
-    bc.innerHTML = '<div class="vic">Target down</div><h1>' + esc((b.bossName || 'The boss').toUpperCase()) + ' IS DEAD</h1><p>The zone is won. ' + count(b.enemies, 'hostile') + ' still on the field.</p>' +
+  /* the boss is down with hostiles left: take the win, or clear the field; or the zone is won and new ground opens beyond it */
+  var bc = $('#bosscard'), ask = b.ask === 'boss' || b.ask === 'grow' ? b.ask : '';
+  if (ask && bc.dataset.ask !== ask) {
+    bc.hidden = false; bc.dataset.ask = ask;
+    bc.innerHTML = ask === 'grow' ? growCard(b) : '<div class="vic">Target down</div><h1>' + esc((b.bossName || 'The boss').toUpperCase()) + ' IS DEAD</h1><p>The zone is won. ' + count(b.enemies, 'hostile') + ' still on the field.</p>' +
       '<div class="bcrow"><button data-act="bosswin" class="big">Take the win now</button><button data-act="bossclear" class="big hot">Clear the field</button></div>' +
       '<p class="bcnote">Clearing the field pays ' + Math.round(T.clearPay * 100) + '% more requisition once the last hostile falls, and every kill is more experience. The win stands whatever happens: Extract, a wipe or the clock only end the drop early. Anyone downed can still die.</p>';
     fanfare(false);
-  } else if (b.ask !== 'boss' && !bc.hidden) bc.hidden = true;
+  } else if (!ask && !bc.hidden) { bc.hidden = true; bc.dataset.ask = ''; }
   /* end card */
   var ec = $('#endcard');
   if (S.ended && S.endT <= 0 && ec.hidden) {
     var won = b.result === 'won', mv = won ? Sim.mvp(b) : null;
     ec.hidden = false; ec.className = 'endcard res-' + b.result;
     if (won) {
-      ec.innerHTML = '<div class="vic">Victory</div><h1>' + (b.type === 'endless' ? (count(b.survived, 'wave') + ' beaten').toUpperCase() : 'ZONE CLEARED') + '</h1><p>' + b.kills + ' hostiles destroyed, ' + (b.lost ? b.lost + ' trooper' + (b.lost === 1 ? '' : 's') + ' down.' : 'and everyone still on their feet.') + '</p>' +
+      ec.innerHTML = '<div class="vic">Victory</div><h1>' + (b.type === 'endless' ? (count(b.survived, 'wave') + ' beaten').toUpperCase() : b.groundClear ? 'NEW GROUND TAKEN' : 'ZONE CLEARED') + '</h1><p>' + b.kills + ' hostiles destroyed, ' + (b.lost ? b.lost + ' trooper' + (b.lost === 1 ? '' : 's') + ' down.' : 'and everyone still on their feet.') + '</p>' +
         (mv ? '<p class="mvp"><i class="star">&#9733;</i> Mission honors: <b>' + esc(Game.rankOf(mv.tr) + ' ' + mv.name) + '</b>, ' + count(mv.kills, 'kill') + (mv.healed > 50 ? ', ' + Math.round(mv.healed) + ' healed' : '') + '</p>' : '') +
         '<button data-act="debrief" class="big">Debrief</button>';
       fanfare(false);
     } else ec.innerHTML = '<h1>' + (b.result === 'extracted' ? 'EXTRACTED' : b.type === 'endless' ? 'OVERRUN AT WAVE ' + b.wave : 'SQUAD LOST') + '</h1><p>' + b.kills + ' hostiles destroyed, ' + b.lost + ' trooper' + (b.lost === 1 ? '' : 's') + ' down.</p><button data-act="debrief" class="big">Debrief</button>';
   }
+}
+
+/* the zone is won and the field can open up: take the win, or push into the new ground */
+function growCard(b) {
+  var st = D.GROW[b.grown], more = b.grown + 1 < D.GROW.length;
+  return '<div class="vic">' + (b.grown ? 'New ground taken' : 'Zone cleared') + '</div><h1>THE FIELD OPENS ' + st.side.toUpperCase() + '</h1>' +
+    '<p>The zone is won. Scouts report ' + count(st.camps, 'camp') + ' on new ground to the ' + st.side + (b.enemies ? ', and ' + count(b.enemies, 'hostile') + ' still on this field' : '') + '.</p>' +
+    '<div class="bcrow"><button data-act="growwin" class="big">Take the win now</button><button data-act="growpush" class="big hot">Push into new ground</button></div>' +
+    '<p class="bcnote">The map grows to take it in. Clear every hostile on it for ' + Math.round(T.growPay * 100) + '% more requisition and ' + T.growXp + ' more experience a trooper, with ' + T.growTime + ' more seconds on the clock and ' + T.growCp + ' command points and a supply drop from Fleet. The win stands whatever happens: Extract, a wipe or the clock only end the drop early. Anyone downed can still die.' +
+    (more ? ' Clear it and the field can open once more.' : ' This is the last stretch of ground.') + '</p>';
 }
 
 function tick(dt) {
