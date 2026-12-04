@@ -8,7 +8,7 @@ var S = SF.state = {
   screen: 'title', G: null, slot: 1, naming: 0, tab: 'sector', world: 0, zone: null, faction: null, pod: [], res: [], aid: [], b: null,
   ui: {}, speed: 1, paused: false, auto: false, acc: 0, autoT: 0, hudT: 0, ended: false, endT: 0, report: null,
   touch: false, extractArm: 0, modal: null, sk: { env: 'jungle', weather: 'clear', faction: 'brood', type: 'clear', tier: 4 },
-  set: { sound: false, speed: 1, auto: false }
+  set: { sound: false, music: false, speed: 1, auto: false }
 };
 
 var store = (function () {
@@ -214,6 +214,297 @@ function soundCheck() {
 }
 R.sound = sound;
 
+/* ------------------------------------------------------------------ music
+   A slow score built on the spot, never a file: one theme for the sector (the title and the ship) and one for each world
+   (its briefings, drops and debriefs). The zone's ground lays its own texture over the theme, and an awake fight brings in
+   a low pulse. It runs into the same mixer as the sounds, so a blast pushes it down. Off unless Music is on. */
+var MUS = { G: null, I: null, timer: 0, gest: false, vol: 0.55 };
+var MODES = {
+  dorian: [0, 2, 3, 5, 7, 9, 10], phrygian: [0, 1, 3, 5, 7, 8, 10], lydian: [0, 2, 4, 6, 7, 9, 11], mixo: [0, 2, 4, 5, 7, 9, 10],
+  aeolian: [0, 2, 3, 5, 7, 8, 10], harmonic: [0, 2, 3, 5, 7, 8, 11], whole: [0, 2, 4, 6, 8, 10]
+};
+/* root: the drone's MIDI note. step: seconds a beat; bar: beats a bar; hold: bars a chord; prog: the chords, as scale steps.
+   notes: how often the lead plays; lo and hi: its range in scale steps, two octaves over the root. tex: the texture with no ground under it.
+   lvl: the theme's level, set by musicCheck so every theme plays at one loudness */
+var THEMES = {
+  sector: { name: 'Fleet Station', lvl: 0.46, root: 36, mode: 'mixo', step: 0.6, bar: 8, hold: 2, prog: [0, 6, 3, 0, 5, 3, 6, 4], pad: 'warm', drone: 'sine', lead: 'horn', notes: 0.08, lo: 0, hi: 9, tex: 'stars' },
+  verdance: { name: 'Quiet Canopy', lvl: 0.29, root: 38, mode: 'dorian', step: 0.42, bar: 8, hold: 2, prog: [0, 3, 0, 6, 0, 3, 4, 6], pad: 'soft', drone: 'triangle', lead: 'marimba', notes: 0.2, lo: 0, hi: 11 },
+  dustreach: { name: 'Severed Ground', lvl: 0.48, root: 40, mode: 'phrygian', step: 0.5, bar: 8, hold: 2, prog: [0, 1, 0, 6], pad: 'reed', drone: 'sawtooth', lead: 'twang', notes: 0.13, lo: -2, hi: 8 },
+  korrin: { name: 'The Foundry Hymn', lvl: 0.35, root: 36, mode: 'harmonic', step: 0.375, bar: 8, hold: 2, prog: [0, 5, 3, 4], pad: 'organ', drone: 'square', lead: 'anvil', notes: 0.07, lo: 0, hi: 7, pulse: 'x..x..x.' },
+  glasmere: { name: 'Singing Ice', lvl: 0.29, root: 45, mode: 'lydian', step: 0.6, bar: 8, hold: 2, prog: [0, 1, 0, 4], pad: 'glass', drone: 'sine', lead: 'bell', notes: 0.15, lo: 2, hi: 12 },
+  myrrhwood: { name: 'The Bloom', lvl: 0.32, root: 35, mode: 'aeolian', step: 0.55, bar: 8, hold: 2, prog: [0, 5, 2, 6], pad: 'wobble', drone: 'triangle', lead: 'drop', notes: 0.12, lo: 0, hi: 9 },
+  ironfall: { name: 'Home Fleet Graveyard', lvl: 0.53, root: 31, mode: 'aeolian', step: 0.6, bar: 8, hold: 2, prog: [0, 5, 6, 0, 3, 5, 4, 0], pad: 'brass', drone: 'sawtooth', lead: 'horn', notes: 0.06, lo: 0, hi: 7 },
+  stormhold: { name: 'Lightning Towers', lvl: 0.46, root: 42, mode: 'harmonic', step: 0.25, bar: 16, hold: 1, prog: [0, 5, 3, 4], pad: 'dark', drone: 'sawtooth', arp: 1, notes: 0, pulse: 'x.......x.....x.' },
+  nullreach: { name: 'The First Rift', lvl: 0.26, root: 37, mode: 'whole', step: 0.8, bar: 8, hold: 2, prog: [0, 2, 1, 3], pad: 'void', drone: 'sine', glide: 1, lead: 'swell', notes: 0.07, lo: 0, hi: 8 }
+};
+/* the pads: oscillator shapes and their detune in cents, the lowpass, the level; sweep opens the filter, vib wobbles, sink sags the pitch, up lifts an octave */
+var PADS = {
+  warm: { w: ['sawtooth', 'sawtooth'], det: [-7, 7], lp: 950, v: 0.03 },
+  soft: { w: ['triangle', 'sine'], det: [0, 1200], lp: 3000, v: 0.05 },
+  reed: { w: ['sawtooth', 'triangle'], det: [0, -1200], lp: 760, q: 4, v: 0.035 },
+  organ: { w: ['square', 'sine'], det: [-4, 1200], lp: 1100, v: 0.03 },
+  glass: { w: ['sine', 'sine'], det: [0, 1200], lp: 6000, v: 0.04, up: 12 },
+  wobble: { w: ['triangle', 'triangle'], det: [-14, 14], lp: 1800, v: 0.05, vib: 1 },
+  brass: { w: ['sawtooth', 'sawtooth'], det: [-5, 5], lp: 1300, v: 0.032, sweep: 1 },
+  dark: { w: ['sawtooth', 'sawtooth'], det: [-9, 9], lp: 520, q: 2, v: 0.04 },
+  void: { w: ['sine', 'triangle'], det: [0, -1195], lp: 1800, v: 0.05, sink: 1 }
+};
+/* struck leads as partials: frequency ratio, level, seconds to fade */
+var STRIKES = {
+  marimba: [[1, 1, 0.9], [4, 0.22, 0.2], [9.8, 0.05, 0.07]],
+  bell: [[1, 1, 2.6], [2.4, 0.45, 1.4], [4.1, 0.2, 0.7], [5.9, 0.08, 0.35]],
+  anvil: [[1, 1, 1.6], [2.76, 0.6, 1], [5.4, 0.35, 0.45], [8.93, 0.15, 0.22]]
+};
+/* each ground's texture, how likely it is on a beat, and the world whose theme a skirmish on that ground plays */
+var MTEX = { jungle: 'chirp', marsh: 'drip', dunes: 'wind', ruins: 'creak', ash: 'rumble', tundra: 'howl', shard: 'chime', spore: 'bubble', wreck: 'groan', 'static': 'crackle', 'void': 'rift' };
+var TEXP = { chirp: 0.07, drip: 0.06, wind: 0.04, creak: 0.03, rumble: 0.03, howl: 0.04, chime: 0.05, bubble: 0.05, groan: 0.025, crackle: 0.05, rift: 0.03, stars: 0.05 };
+var ENVWORLD = { jungle: 'verdance', marsh: 'verdance', dunes: 'dustreach', ruins: 'dustreach', ash: 'korrin', tundra: 'glasmere', shard: 'glasmere', spore: 'myrrhwood', wreck: 'ironfall', 'static': 'stormhold', 'void': 'nullreach' };
+
+function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+function mOsc(c, type, f, t, end, det) {
+  var o = c.createOscillator(); o.type = type;
+  o.frequency.setValueAtTime(f, t); o.detune.setValueAtTime(det || 0, t);
+  o.start(t); o.stop(end); return o;
+}
+/* an envelope into dest: rise, hold, fall away */
+function mEnv(c, t, vol, atk, hold, rel, dest) {
+  var g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + atk);
+  if (hold > 0) g.gain.setValueAtTime(vol, t + atk + hold);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + atk + hold + rel);
+  g.connect(dest); return g;
+}
+function mFilter(c, type, f, q) { var x = c.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q || 0.7; return x; }
+function mNoise(G, t, end) { var s = G.ctx.createBufferSource(); s.buffer = G.noise; s.loop = true; s.start(t, Math.random() * 1.5); s.stop(end); return s; }
+/* the MIDI note a scale step lands on, raised by oct semitones over the theme's root */
+function mNote(I, deg, oct) { var sc = I.sc, n = sc.length, o = Math.floor(deg / n); return I.th.root + oct + o * 12 + sc[deg - o * n]; }
+function mTone(I, deg) { var L = I.sc.length, x = ((deg - I.cd) % L + L) % L; return x === 0 || x === 2 || x === 4; }
+
+/* the music's own long, dark room and its level, feeding dest (the sound mixer's bus) */
+function musicGraph(ctx, dest) {
+  var i, c, d, v, sr = ctx.sampleRate, len = Math.floor(sr * 3.2);
+  var bus = ctx.createGain(), room = ctx.createConvolver(), wet = ctx.createGain(), out = ctx.createGain(), ir = ctx.createBuffer(2, len, sr);
+  for (c = 0; c < 2; c++) { d = ir.getChannelData(c); v = 0; for (i = 0; i < len; i++) { v = v * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = v * Math.pow(1 - i / len, 2.4); } }
+  room.buffer = ir; wet.gain.value = 0.6; out.gain.value = MUS.vol;
+  bus.connect(out); bus.connect(room); room.connect(wet); wet.connect(out); out.connect(dest);
+  len = sr * 2;
+  var noise = ctx.createBuffer(1, len, sr); d = noise.getChannelData(0);
+  for (i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  return { ctx: ctx, bus: bus, out: out, noise: noise };
+}
+/* one playing theme: its own fade, and an echo for the lead */
+function mInst(G, key, env, t) {
+  var th = THEMES[key], c = G.ctx, g = c.createGain(), echo = c.createDelay(2), fb = c.createGain(), dark = mFilter(c, 'lowpass', 2200), back = c.createGain();
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(th.lvl || 1, t + 4); g.connect(G.bus);
+  echo.delayTime.value = Math.min(1.8, th.step * 3); fb.gain.value = 0.3; back.gain.value = 0.45;
+  echo.connect(dark); dark.connect(fb); fb.connect(echo); dark.connect(back); back.connect(g);
+  return { G: G, key: key, th: th, sc: MODES[th.mode], env: env, g: g, echo: echo, t: t + 0.05, n: 0, ci: -1, cd: 0, deg: Math.round((th.lo + th.hi) / 2) || 0, rest: false, texT: 0, heat: 0 };
+}
+function mPad(I, t, notes, dur) {
+  var c = I.G.ctx, p = PADS[I.th.pad], atk = Math.min(3, dur * 0.4), rel = 3.5, end = t + dur + rel + 0.2;
+  var f = mFilter(c, 'lowpass', p.lp, p.q), e = mEnv(c, t, p.v, atk, Math.max(0, dur - atk), rel, I.g), lg = null, i, j, o;
+  f.connect(e);
+  if (p.sweep) { f.frequency.setValueAtTime(p.lp * 0.3, t); f.frequency.linearRampToValueAtTime(p.lp, t + atk); f.frequency.linearRampToValueAtTime(p.lp * 0.5, t + dur); }
+  if (p.vib) { lg = c.createGain(); lg.gain.value = 16; mOsc(c, 'sine', 0.3 + Math.random() * 0.25, t, end).connect(lg); }
+  for (i = 0; i < notes.length; i++) for (j = 0; j < p.w.length; j++) {
+    o = mOsc(c, p.w[j], mtof(notes[i] + (p.up || 0)), t, end, p.det[j]);
+    if (p.sink) o.detune.linearRampToValueAtTime(p.det[j] - 40, end);
+    if (lg) lg.connect(o.detune);
+    o.connect(f);
+  }
+}
+/* the root and its fifth under everything; the hard shapes sit behind a slowly breathing filter */
+function mDrone(I, t, dur) {
+  var c = I.G.ctx, w = I.th.drone, soft = w === 'sine' || w === 'triangle', rel = 3.5, end = t + dur + rel + 0.2, lg, o, g5;
+  var f = mFilter(c, 'lowpass', soft ? 1800 : 300, soft ? 0.7 : 2), e = mEnv(c, t, soft ? 0.045 : 0.04, 2.5, Math.max(0, dur - 2.5), rel, I.g);
+  f.connect(e);
+  if (!soft) { lg = c.createGain(); lg.gain.value = 140; mOsc(c, 'sine', 0.06 + Math.random() * 0.05, t, end).connect(lg); lg.connect(f.frequency); }
+  o = mOsc(c, w, mtof(I.th.root), t, end, -4); o.connect(f);
+  if (I.th.glide) o.detune.linearRampToValueAtTime(-60, end);
+  g5 = c.createGain(); g5.gain.value = 0.55; g5.connect(f);
+  o = mOsc(c, w, mtof(I.th.root + 7), t, end, 4); o.connect(g5);
+  if (I.th.glide) o.detune.linearRampToValueAtTime(-56, end);
+}
+function mLead(I, t, m) {
+  var c = I.G.ctx, k = I.th.lead, f = mtof(m), e, x, i, p, len, end;
+  if (STRIKES[k]) {
+    var v = k === 'marimba' ? 0.06 : k === 'bell' ? 0.04 : 0.035;
+    for (i = 0; i < STRIKES[k].length; i++) { p = STRIKES[k][i]; e = mEnv(c, t, v * p[1], 0.004, 0, p[2], I.g); e.connect(I.echo); mOsc(c, 'sine', f * p[0], t, t + p[2] + 0.1).connect(e); }
+  } else if (k === 'twang') {
+    x = mFilter(c, 'bandpass', f * 3, 2.5); e = mEnv(c, t, 0.09, 0.003, 0, 0.8, I.g); x.connect(e); e.connect(I.echo);
+    mOsc(c, 'sawtooth', f, t, t + 0.9).connect(x);
+    e = mEnv(c, t, 0.03, 0.003, 0, 1.1, I.g); mOsc(c, 'triangle', f, t, t + 1.2).connect(e);
+  } else if (k === 'drop') {
+    e = mEnv(c, t, 0.05, 0.01, 0, 1.3, I.g); e.connect(I.echo);
+    x = mOsc(c, 'triangle', f * 1.12, t, t + 1.4); x.frequency.exponentialRampToValueAtTime(f, t + 0.14); x.connect(e);
+  } else if (k === 'horn') {
+    len = I.th.step * (2 + Math.floor(Math.random() * 3)); end = t + 0.35 + len + 1.6;
+    x = mFilter(c, 'lowpass', f * 1.2, 1.2); x.frequency.setValueAtTime(f * 1.2, t); x.frequency.linearRampToValueAtTime(f * 4, t + 0.45); x.frequency.linearRampToValueAtTime(f * 2, t + 0.35 + len);
+    e = mEnv(c, t, 0.045, 0.35, len, 1.4, I.g); x.connect(e); e.connect(I.echo);
+    mOsc(c, 'sawtooth', f, t, end, -6).connect(x); mOsc(c, 'sawtooth', f, t, end, 6).connect(x);
+  } else if (k === 'swell') {
+    e = c.createGain(); e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(0.06, t + 2.4); e.gain.linearRampToValueAtTime(0.0001, t + 2.6);
+    e.connect(I.g); e.connect(I.echo);
+    mOsc(c, 'sine', f, t, t + 2.7).connect(e); mOsc(c, 'triangle', f / 2, t, t + 2.7, 7).connect(e);
+  }
+}
+/* Lightning Towers: a running figure over the chord that brightens as the fight heats up */
+function mArp(I, t) {
+  var c = I.G.ctx, n = I.n, pat = [0, 2, 4, 2, 0, 4, 2, 4], m = mNote(I, I.cd + pat[n % 8], 24 + (n % 16 >= 8 ? 12 : 0));
+  var x = mFilter(c, 'lowpass', 1500 + 1500 * I.heat, 1.5), e = mEnv(c, t, 0.022 + 0.02 * I.heat, 0.003, 0, 0.16, I.g);
+  x.connect(e); e.connect(I.echo); mOsc(c, 'square', mtof(m), t, t + 0.22).connect(x);
+}
+/* a low beat, with a soft knock on top so small speakers hear it */
+function mThump(I, t, vol) {
+  var c = I.G.ctx, e = mEnv(c, t, vol, 0.004, 0, 0.4, I.g), o = mOsc(c, 'sine', 100, t, t + 0.5), n = mNoise(I.G, t, t + 0.06), x = mFilter(c, 'bandpass', 900, 1);
+  o.frequency.exponentialRampToValueAtTime(44, t + 0.3); o.connect(e);
+  n.connect(x); x.connect(mEnv(c, t, vol * 0.25, 0.002, 0, 0.05, I.g));
+}
+function mTick(I, t, vol) {
+  var c = I.G.ctx, n = mNoise(I.G, t, t + 0.06), x = mFilter(c, 'highpass', 6500);
+  n.connect(x); x.connect(mEnv(c, t, vol, 0.002, 0, 0.04, I.g));
+}
+/* the ground's texture: insects on the jungle, drips in the marsh, wind on sand and ice, creaks in ruins, a rumble under ash,
+   chimes on the shard plains, bubbles in the spore beds, hulls groaning in the wreck fields, static, and the Rift breathing */
+function mTex(I, t) {
+  var k = I.env ? MTEX[I.env] : I.th.tex, c = I.G.ctx, r = Math.random, i, j, e, x, o, n, d, f, s;
+  if (!k || t < I.texT || r() > TEXP[k]) return;
+  if (k === 'chirp' || k === 'bubble' || k === 'stars') {
+    n = k === 'stars' ? 2 : 2 + Math.floor(r() * 3);
+    for (i = 0; i < n; i++) {
+      d = t + i * (k === 'stars' ? 0.35 : 0.06 + r() * 0.06);
+      f = k === 'chirp' ? 3000 + r() * 1800 : k === 'bubble' ? 260 + r() * 420 : mtof(mNote(I, Math.floor(r() * 7), 48));
+      e = mEnv(c, d, k === 'chirp' ? 0.009 : k === 'bubble' ? 0.02 : 0.007, 0.003, 0, k === 'stars' ? 1.4 : 0.07, I.g);
+      o = mOsc(c, 'sine', f, d, d + (k === 'stars' ? 1.5 : 0.12));
+      if (k !== 'stars') o.frequency.exponentialRampToValueAtTime(f * (k === 'chirp' ? 1.18 : 1.9), d + 0.06);
+      o.connect(e);
+    }
+    I.texT = t + 1.2;
+  } else if (k === 'drip') {
+    f = 450 + r() * 500; e = mEnv(c, t, 0.025, 0.002, 0, 0.2, I.g); e.connect(I.echo);
+    o = mOsc(c, 'sine', f, t, t + 0.25); o.frequency.exponentialRampToValueAtTime(f * 2.1, t + 0.09); o.connect(e);
+    I.texT = t + 0.6;
+  } else if (k === 'chime') {
+    for (i = 0; i < 3; i++) {
+      d = t + i * (0.18 + r() * 0.2); f = mtof(mNote(I, Math.floor(r() * 7), 36));
+      for (j = 0; j < 2; j++) { e = mEnv(c, d, j ? 0.004 : 0.012, 0.003, 0, j ? 0.6 : 1.8, I.g); mOsc(c, 'sine', f * (j ? 2.4 : 1), d, d + 2).connect(e); }
+    }
+    I.texT = t + 2.5;
+  } else if (k === 'crackle') {
+    n = 6 + Math.floor(r() * 7);
+    for (i = 0; i < n; i++) { d = t + r() * 0.5; o = mNoise(I.G, d, d + 0.03); x = mFilter(c, 'highpass', 2500 + r() * 3000); o.connect(x); x.connect(mEnv(c, d, 0.02 + r() * 0.03, 0.001, 0, 0.018, I.g)); }
+    I.texT = t + 1.5;
+  } else if (k === 'groan') {
+    d = 3.2; x = mFilter(c, 'lowpass', 140, 7);
+    x.frequency.setValueAtTime(140, t); x.frequency.linearRampToValueAtTime(260, t + 1.4); x.frequency.linearRampToValueAtTime(120, t + d);
+    e = mEnv(c, t, 0.06, 1, 0.4, 1.8, I.g); x.connect(e);
+    o = mOsc(c, 'sawtooth', 58, t, t + d + 0.2); o.frequency.linearRampToValueAtTime(47, t + d); o.connect(x);
+    I.texT = t + 7;
+  } else {
+    /* the noise beds: from, to, filter Q, level, seconds, share of the time spent rising */
+    s = { wind: [380, 900, 1.2, 0.035, 6, 0.4], howl: [700, 1500, 8, 0.03, 6, 0.4], creak: [230, 150, 14, 0.09, 1.8, 0.25], rumble: [70, 120, 0.6, 0.12, 5, 0.35], rift: [300, 1400, 2, 0.04, 3, 0.95] }[k];
+    if (!s) return;
+    d = s[4]; n = mNoise(I.G, t, t + d + 0.3); x = mFilter(c, k === 'rumble' ? 'lowpass' : 'bandpass', s[0], s[2]);
+    x.frequency.setValueAtTime(s[0], t); x.frequency.linearRampToValueAtTime(s[1], t + d * 0.5); x.frequency.linearRampToValueAtTime(k === 'rift' ? s[1] * 1.3 : s[0], t + d);
+    if (k === 'rift') { e = c.createGain(); e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(s[3], t + d * s[5]); e.gain.linearRampToValueAtTime(0.0001, t + d); e.connect(I.g); }
+    else e = mEnv(c, t, s[3], d * s[5], 0, d * (1 - s[5]), I.g);
+    n.connect(x); x.connect(e);
+    I.texT = t + d * 1.3;
+  }
+}
+/* one beat of a theme: a new chord when one is due, maybe a lead note, the beat, the ground's texture */
+function mStep(I, t) {
+  var th = I.th, n = I.n, per = th.bar * th.hold, r = Math.random, mv, k, L;
+  if (n % per === 0) {
+    I.ci = (I.ci + 1) % th.prog.length; I.cd = th.prog[I.ci];
+    mPad(I, t, [mNote(I, I.cd, 12), mNote(I, I.cd + 2, 12), mNote(I, I.cd + 4, 12)], per * th.step);
+    mDrone(I, t, per * th.step);
+  }
+  if (n % th.bar === 0) I.rest = r() < 0.3;      /* some bars the lead sits out, so the line breathes */
+  if (th.lead && !I.rest && r() < th.notes * (n % 4 === 0 ? 2 : n % 2 === 0 ? 1 : 0.35)) {
+    mv = [-2, -1, -1, 1, 1, 2][Math.floor(r() * 6)]; L = I.sc.length;
+    I.deg = Math.max(th.lo, Math.min(th.hi, I.deg + mv));
+    if (n % 4 === 0) for (k = 0; k < L; k++) { if (mTone(I, I.deg + k)) { I.deg += k; break; } if (mTone(I, I.deg - k)) { I.deg -= k; break; } }      /* on the beat it lands on the chord */
+    mLead(I, t, mNote(I, I.deg, 24));
+  }
+  if (th.arp) mArp(I, t);
+  if (th.pulse && th.pulse.charAt(n % th.pulse.length) === 'x') mThump(I, t, 0.06 + 0.12 * I.heat);
+  else if (!th.pulse && I.heat > 0.05 && n % (th.bar / 2) === 0) mThump(I, t, 0.16 * I.heat);
+  if (I.heat > 0.45 && n % 2 === 1) mTick(I, t, 0.025 * I.heat);
+  mTex(I, t);
+  I.n++;
+}
+/* how hot the fight is: awake hostiles, up to ten; nothing outside a running drop */
+function mHeat() {
+  var b = S.b, n = 0, i, u;
+  if (S.screen !== 'battle' || !b || S.ended || b.phase !== 'fight') return 0;
+  for (i = 0; i < b.units.length; i++) { u = b.units[i]; if (u.alive && u.side === 1 && !u.idle) n++; }
+  return Math.min(1, n / 10);
+}
+/* schedules a little ahead of the clock, five times a second */
+function mRun() {
+  var I = MUS.I;
+  if (!I || !AC || AC.state !== 'running' || document.hidden) return;
+  var now = AC.currentTime, h = mHeat();
+  if (I.t < now) I.t = now + 0.05;      /* after a stall, carry on from now rather than play the backlog at once */
+  while (I.t < now + 0.6) { I.heat += (h - I.heat) * 0.12; mStep(I, I.t); I.t += I.th.step; }
+}
+function mFade(I) {
+  var g = I.g.gain, t = I.G.ctx.currentTime;
+  try { g.cancelScheduledValues(t); g.setValueAtTime(Math.max(0.0001, g.value), t); g.exponentialRampToValueAtTime(0.0001, t + 3); } catch (e) {}
+  setTimeout(function () { try { I.g.disconnect(); I.echo.disconnect(); } catch (e) {} }, 16000);
+}
+/* the theme this screen wants: a world's on its briefings, drops and debriefs (a skirmish takes the world of its ground), the sector's elsewhere */
+function musicWant() {
+  if (!S.set.music) return null;
+  var z = S.zone, w = null, i, key;
+  if (z && (S.screen === 'brief' || S.screen === 'battle' || S.screen === 'debrief')) {
+    if (z.wi != null) w = D.WORLDS[z.wi];
+    for (i = 0; !w && i < D.WORLDS.length; i++) if (D.WORLDS[i].zones.some(function (q) { return q.id === z.id; })) w = D.WORLDS[i];
+    key = w ? w.id : ENVWORLD[z.env];
+    if (THEMES[key]) return { key: key, env: z.env || null };
+  }
+  return { key: 'sector', env: null };
+}
+/* called on every screen draw: starts, keeps or crossfades the theme */
+function musicSync() {
+  var w = musicWant(), c;
+  if (!w) { if (MUS.I) mFade(MUS.I); MUS.I = null; if (MUS.timer) { clearInterval(MUS.timer); MUS.timer = 0; } return; }
+  if (!MUS.gest) return;      /* a browser lets audio start only after a tap or a key */
+  try { c = audioUp(); } catch (e) { return; }
+  if (!MUS.G || MUS.G.ctx !== c) MUS.G = musicGraph(c, MIX.bus);
+  if (!MUS.timer) MUS.timer = setInterval(mRun, 200);
+  if (MUS.I && MUS.I.key === w.key) { MUS.I.env = w.env; return; }
+  if (MUS.I) mFade(MUS.I);
+  MUS.I = mInst(MUS.G, w.key, w.env, c.currentTime);
+  mRun();
+}
+/* renders every theme offline without playing it, calm and then at full heat on its own ground, and measures it:
+   peak and loudness after the fade-in, the quietest second (a gap would show), and the share under 150 Hz */
+function musicCheck(secs) {
+  var OAC = root.OfflineAudioContext || root.webkitOfflineAudioContext, len = secs || 20, jobs = [];
+  Object.keys(THEMES).forEach(function (k) {
+    var env = null;
+    Object.keys(ENVWORLD).forEach(function (e) { if (!env && ENVWORLD[e] === k) env = e; });
+    jobs.push([k, null, 0], [k, env, 1]);
+  });
+  return Promise.all(jobs.map(function (q) {
+    var ctx = new OAC(2, 44100 * len, 44100), M = mixer(ctx), G = musicGraph(ctx, M.bus), I = mInst(G, q[0], q[1], 0);
+    I.heat = q[2];
+    while (I.t < len) { mStep(I, I.t); I.t += I.th.step; }
+    return ctx.startRendering().then(function (buf) {
+      var d = buf.getChannelData(0), from = 44100 * 5, pk = 0, sq = 0, lq = 0, lp = 0, bad = 0, win = 0, low = 1, i, v;
+      for (i = from; i < d.length; i++) {
+        v = d[i]; if (v !== v) { bad++; continue; }
+        lp += 0.021 * (v - lp); lq += lp * lp; sq += v * v; win += v * v;
+        if (Math.abs(v) > pk) pk = Math.abs(v);
+        if ((i - from) % 44100 === 44099) { low = Math.min(low, Math.sqrt(win / 44100)); win = 0; }
+      }
+      return { theme: q[0], ground: q[1], heat: q[2], peak: +pk.toFixed(3), rms: +Math.sqrt(sq / (d.length - from)).toFixed(4), quietest: +low.toFixed(4), sub: sq ? +(lq / sq).toFixed(2) : 0, nan: bad };
+    });
+  }));
+}
+
 /* ------------------------------------------------------------------ matchup hints */
 var hints = Game.hints;   /* lives with the campaign rules so the advice builder can use it too */
 
@@ -249,6 +540,7 @@ VIEW.title = function () {
     '<button data-act="readfile">Read in a save file<small>Into the first empty slot</small></button>' +
     '<button data-act="how">How to play</button>' +
     '<button data-act="sound">Sound: ' + (S.set.sound ? 'on' : 'off') + '</button>' +
+    '<button data-act="music">Music: ' + (S.set.music ? 'on' : 'off') + '<small>A theme for the sector and one for every world</small></button>' +
     '<button data-act="autodrop">Auto drop: ' + (S.set.autodrop ? 'on' : 'off') + '<small>Pods land on the suggested zones without asking</small></button>' +
     '</div><input type="file" id="impfile" accept=".json,application/json" hidden></div>';
 };
@@ -966,6 +1258,7 @@ function draw() {
   if (keep && document.querySelector('.mbox')) document.querySelector('.mbox').scrollTop = keep;
   bg.style.display = S.screen === 'battle' ? 'none' : 'block';
   if (S.screen === 'battle') mountBattle();
+  musicSync();
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -1039,6 +1332,7 @@ var ACT = {
   how: function () { S.modal = HOW; draw(); },
   closemodal: function (d, el, ev) { if (ev && ev.target !== el && el.classList.contains('modal')) return; S.modal = null; draw(); },
   sound: function () { S.set.sound = !S.set.sound; saveSet(); draw(); if (S.set.sound) sound('alert'); },
+  music: function () { S.set.music = !S.set.music; MUS.gest = true; saveSet(); draw(); toast(S.set.music ? 'Music on: the sector has its theme, and every world has its own.' : 'Music off.'); },
   autodrop: function () {
     S.set.autodrop = !S.set.autodrop; saveSet();
     if (S.screen === 'battle') { if (S.set.autodrop) autoDrop(); hud(true); } else draw();
@@ -1910,7 +2204,14 @@ function frame(ts) {
 function boot() {
   app = $('#app'); toastEl = $('#toast'); bg = $('#bg'); bgx = bg.getContext('2d');
   if (root.claude && typeof root.claude.use === 'function') root.claude.use('downloads').then(function (dl) { S.dl = dl || null; if (!dl && S.screen === 'title') draw(); }, function () { S.dl = null; if (S.screen === 'title') draw(); });
-  try { var st = JSON.parse(store.getItem(SET_KEY) || 'null'); if (st) { S.set.sound = !!st.sound; S.set.speed = st.speed || 1; S.set.auto = !!st.auto; S.set.autodrop = !!st.autodrop; } } catch (e) {}
+  try { var st = JSON.parse(store.getItem(SET_KEY) || 'null'); if (st) { S.set.sound = !!st.sound; S.set.music = !!st.music; S.set.speed = st.speed || 1; S.set.auto = !!st.auto; S.set.autodrop = !!st.autodrop; } } catch (e) {}
+  /* music may start only after the first tap or key; it goes quiet while the tab is hidden */
+  ['pointerdown', 'keydown', 'touchend'].forEach(function (ev) { root.addEventListener(ev, function () { MUS.gest = true; if (S.set.music && (!MUS.I || AC.state !== 'running')) musicSync(); }, true); });
+  document.addEventListener('visibilitychange', function () {
+    if (!MUS.G) return;
+    var g = MUS.G.out.gain, t = MUS.G.ctx.currentTime;
+    g.cancelScheduledValues(t); g.setValueAtTime(Math.max(0.0001, g.value), t); g.exponentialRampToValueAtTime(document.hidden ? 0.0001 : MUS.vol, t + (document.hidden ? 0.4 : 1.5));
+  });
   app.addEventListener('click', function (e) {
     var el = e.target.closest('[data-act]');
     if (!el || el.classList.contains('off')) { if (el) toast(el.textContent.indexOf('RQ') >= 0 ? 'Not enough requisition yet.' : 'Not available.'); return; }
@@ -1967,7 +2268,7 @@ function boot() {
 
 /* handles for driving the game from the console, since some panes throttle animation frames */
 SF.dbg = {
-  S: S, show: show, soundCheck: soundCheck,
+  S: S, show: show, soundCheck: soundCheck, musicCheck: musicCheck, MUS: MUS, THEMES: THEMES,
   skirmish: function (cfg) {
     S.G = Game.skirmish(cfg && cfg.seed || 5);
     Object.assign(S.sk, cfg || {});
