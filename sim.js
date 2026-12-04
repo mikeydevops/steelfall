@@ -2372,6 +2372,12 @@ function useAbility(b, u, R) {
       if (list.length >= 2) {
         for (i = 0; i < list.length; i++) { list[i].tauntBy = u; list[i].tauntT = 4; }
         u.shield = u.shieldMax > 0 ? Math.max(u.shield, 50 * u.ds * u.bd.abDmg) : 50 * u.ds * u.bd.abDmg;
+        /* the shockwave: the maul struck into the ground. Every hostile close by takes a blow and all but bosses and structures
+           reel for a moment; troopers are never hurt by it */
+        var shockR = 110 * u.bd.abRad;
+        for (i = 0; i < b.units.length; i++) { o = b.units[i]; if (o.alive && o.side === 1 && !o.hidden && !o.boss && o.kind !== 'struct' && dist(u, o) - o.r <= shockR) o.stun = Math.max(o.stun, 0.6); }
+        blast(b, u.x, u.y, shockR, 45 * u.ds * u.bd.abDmg, 'melee', 0, 0, u);
+        fx(b, { k: 'boom', x: u.x, y: u.y, r: shockR * 0.55, c: 'melee' }); fx(b, { k: 'ring', x: u.x, y: u.y, r: shockR, c: '#ffffff' });
         fx(b, { k: 'ring', x: u.x, y: u.y, r: 175 * u.bd.abRad, c: '#b9c4d6' }); used = true;
       }
       break;
