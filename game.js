@@ -234,6 +234,62 @@ Game.autoAugment = function (G) {
 };
 Game.setAutoAug = function (G, on) { G.autoAug = !!on; return Game.autoAugment(G); };
 
+/* Auto promote: after a drop or a day, every trooper who may take the next commission takes it. Steps their experience
+   pays for are taken as far as they go; then one paid step a trooper, while T.autoKeep RQ stays in the bank. The highest
+   level first. NCO ranks still come from level alone. Off until switched on. */
+Game.autoPromote = function (G) {
+  var out = [];
+  if (!G.autoPromo || G.skirmish) return out;
+  G.roster.slice().sort(function (a, c) { return c.lvl - a.lvl || c.xp - a.xp || a.id - c.id; }).forEach(function (t) {
+    var from = Game.rankName(t), off0 = t.off || 0, guard = 0, c;
+    while (guard++ < 8 && Game.commissionCost(t) === 0) if (Game.commission(G, t.id)) break;
+    c = Game.commissionCost(t);
+    if (c && G.rq - c >= T.autoKeep) Game.commission(G, t.id);
+    if ((t.off || 0) > off0) out.push({ id: t.id, name: t.name, text: from + ' to ' + Game.rankName(t) });
+  });
+  return out;
+};
+Game.setAutoPromote = function (G, on) { G.autoPromo = !!on; return Game.autoPromote(G); };
+
+/* Auto upgrade: after a drop or a day, the cheapest upgrade in the company is bought, again and again, so the whole company
+   rises together: a level on a fitted gear item, or a level of up-armor for the classes in D.UPARMOR.auto. It stops while
+   T.autoUpKeep RQ stays in the bank, so the bank still fills for ship fittings. Off until switched on. */
+Game.upgradeNext = function (G) {
+  var best = null;
+  G.roster.forEach(function (t) {
+    var gs = Game.gearOf(t);
+    D.GEAR_SLOT_ORDER.forEach(function (s) {
+      var it = gs[s];
+      if (!it || !D.GEAR[it.k]) return;
+      var c = Game.gearUpCost(it);
+      if (!best || c < best.cost || (c === best.cost && t.lvl > best.t.lvl)) best = { t: t, slot: s, cost: c };
+    });
+    if (D.UPARMOR.auto.indexOf(t.cls) >= 0 && (t.ua || 0) < D.UPARMOR.max) {
+      var u = Game.uaCost(t);
+      if (!best || u < best.cost || (u === best.cost && t.lvl > best.t.lvl)) best = { t: t, slot: 'ua', cost: u };
+    }
+  });
+  return best;
+};
+Game.autoUpgrade = function (G) {
+  var out = [], got = {}, guard = 0, nx;
+  if (!G.autoUp || G.skirmish) return out;
+  while (guard++ < 300 && (nx = Game.upgradeNext(G)) && G.rq - nx.cost >= T.autoUpKeep) {
+    var t = nx.t, k = t.id + ':' + nx.slot, it = nx.slot === 'ua' ? null : Game.gearOf(t)[nx.slot];
+    if (!got[k]) got[k] = { t: t, slot: nx.slot, from: it ? it.l || 1 : t.ua || 0 };
+    if (nx.slot === 'ua' ? Game.upArmor(G, t.id) : Game.gearUp(G, t.id, nx.slot)) break;
+  }
+  var by = {};
+  Object.keys(got).forEach(function (k) {
+    var q = got[k], t = q.t, it = q.slot === 'ua' ? null : Game.gearOf(t)[q.slot];
+    var line = it ? D.GEAR[it.k].name + ' ' + q.from + ' to ' + it.l + (Game.gearEvo(it) && Game.gearEvo(it) !== Game.gearEvo({ k: it.k, l: q.from }) ? ' (' + Game.gearEvo(it) + ')' : '') : 'Up-armor to ' + Game.uaName(t.ua);
+    (by[t.id] = by[t.id] || { id: t.id, name: t.name, text: [] }).text.push(line);
+  });
+  Object.keys(by).forEach(function (id) { out.push({ id: by[id].id, name: by[id].name, text: by[id].text.join(', ') }); });
+  return out;
+};
+Game.setAutoUpgrade = function (G, on) { G.autoUp = !!on; return Game.autoUpgrade(G); };
+
 /* ---- shipboard training ---- */
 /* Every fit trooper who stays aboard drills on each day that passes, for experience up to the drill cap. Levels past the
    cap come only from drops. A trooper on a cross-training course spends the day on that instead. Drills are on until
@@ -675,7 +731,7 @@ Game.wait = function (G) {
   var free = Game.freeWait(G), trained = passDay(G, null, null);
   if (!free) addThreat(G, 1);
   var r = { trained: trained, hired: Game.autoHire(G), equipped: Game.autoEquip(G) };
-  r.auto = Game.autoLevel(G); r.augmented = Game.autoAugment(G);
+  r.auto = Game.autoLevel(G); r.promoted = Game.autoPromote(G); r.augmented = Game.autoAugment(G); r.upgraded = Game.autoUpgrade(G);
   return r;
 };
 
@@ -898,7 +954,9 @@ Game.finish = function (G, z, b) {
   out.hired = Game.autoHire(G);
   out.equipped = Game.autoEquip(G);
   out.auto = Game.autoLevel(G);
+  out.promoted = Game.autoPromote(G);
   out.augmented = Game.autoAugment(G);
+  out.upgraded = Game.autoUpgrade(G);
   /* the mission log keeps every drop's debrief, the last T.logMax of them */
   var cl = {};
   for (var lk in b.callKills || {}) cl[lk] = b.callKills[lk];
@@ -1496,6 +1554,205 @@ Game.skirmish = function (seed) {
   D.SUPPORT_ORDER.forEach(function (id) { G.unlocked[id] = 1; });
   G.slots = ['lance', 'strafe', 'reinforce', 'barrage'];
   return G;
+};
+
+/* ---- previews: a call-in, a fitting, a class, a gear item, up-armor or an augment, played out before it is bought ----
+   sj: { kind: 'call' | 'fit' | 'cls' | 'gear' | 'ua' | 'aug', id, cls: the class to show it on, t: the trooper whose bay it
+   came from, base: a recruit }. Game.pvVariants lists the levels and evolutions worth seeing; Game.pvScene stages one on
+   a small field (Sim.stage); Game.pvRun plays it out of sight and measures it, so the table matches what plays. */
+Game.PV_T = 9; Game.PV_W = 720; Game.PV_H = 405; Game.PV_STEP = 1 / 30;
+Game.PV_CARD = ['bunks', 'slot4', 'uplink', 'primed', 'medbay', 'trainer'];      /* fittings that change nothing on the field: numbers only */
+var PV_DROP = ['pod5', 'pod6', 'podbay', 'shock'];      /* fittings shown on a drop */
+var PV_PACK = {      /* the pack each faction sends against a preview, and how many of each */
+  brood: [['skitter', 6], ['spitter', 3], ['brute', 1]],
+  severed: [['militia', 5], ['gunner', 2], ['rocketeer', 1], ['technical', 1]],
+  choir: [['drone', 4], ['roller', 2], ['longshot', 1], ['bulwark', 1]],
+  veiled: [['wisp', 6], ['lancer', 2], ['warden', 1]]
+};
+function pvExt(a, b) { var o = {}, k; for (k in a || {}) o[k] = a[k]; for (k in b || {}) o[k] = b[k]; return o; }
+function pvUp1(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+/* the class a gear item or an augment suits first */
+Game.pvCls = function (kind, id) {
+  var pref = kind === 'gear' ? D.GEAR_PREF : D.AUG_PREF;
+  if (kind === 'gear' || kind === 'aug') for (var i = 0; i < D.CLASS_ORDER.length; i++) if ((pref[D.CLASS_ORDER[i]] || []).indexOf(id) >= 0) return D.CLASS_ORDER[i];
+  return kind === 'ua' ? 'heavy' : 'rifle';
+};
+/* a trooper made for the preview, or a copy of a real one so it carries its own gear, augments and feats */
+function pvTr(cls, lvl, i, base) {
+  var t = base ? JSON.parse(JSON.stringify(base)) : Game.enrich({ id: 0, name: D.FIRST[(i * 7 + 3) % D.FIRST.length] + ' ' + D.LAST[(i * 5 + 1) % D.LAST.length], cls: cls, lvl: lvl || 3, xp: 0, trait: '', out: 0, kills: 0, drops: 0, healed: 0, revives: 0, off: 0 });
+  t.id = 9001 + i; t.out = 0;
+  if (base && lvl) t.lvl = lvl;
+  return t;
+}
+/* troopers in a loose column at x; a pack of the faction around cx, cy, share of the whole, the big ones in the middle;
+   lite keeps the common kind and one of the second kind, for one trooper alone */
+function pvLine(list, x, o) {
+  var n = list.length;
+  return list.map(function (t, i) { return pvExt({ tr: t, x: x + (i % 2) * 22, y: Game.PV_H / 2 + (i - (n - 1) / 2) * 38 }, o); });
+}
+function pvPack(fk, cx, cy, share, lite) {
+  var F = D.FACTIONS[fk], ks = [], out = [], list = PV_PACK[fk];
+  if (!list) list = Object.keys(F.units).filter(function (k) { var u = F.units[k]; return !u.boss && u.ai !== 'struct' && u.ai !== 'catalyst'; }).slice(0, 3).map(function (k, i) { return [k, i ? 2 : 5]; });
+  if (lite) list = list.slice(0, 2).map(function (p, i) { return [p[0], i ? 0 : p[1]]; });
+  list.forEach(function (p) { if (F.units[p[0]]) for (var i = 0, n = Math.max(1, Math.round(p[1] * share)); i < n; i++) ks.push(p[0]); });
+  ks.reverse().forEach(function (k, i) { var a = i * 2.4, r = i ? 16 + 15 * Math.sqrt(i) : 0; out.push({ k: k, x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 1.25 }); });
+  return out;
+}
+/* what a ship fitting gives at level l with f evolutions, in words */
+Game.pvFitNote = function (id, l, f) {
+  var fe = D.FIT_EVO[id] || [], n = [], e = D.upEff(l);
+  if (!l) return 'Not fitted';
+  if (id === 'pod5' || id === 'pod6') n.push((id === 'pod5' ? 5 : 6) + ' troopers in each pod');
+  else if (id === 'podbay') n.push((1 + l) + ' pods on every drop');
+  else if (id === 'bunks') n.push((Game.ROSTER_CAP + T.bunks * e) + ' bunks');
+  else if (id === 'reserve3') n.push((2 + l) + ' troopers in reserve');
+  else if (id === 'slot4') n.push(Math.min(D.SLOT_MAX, 3 + l) + ' call-ins on every drop');
+  else if (id === 'uplink') n.push('command points build ' + Math.round((D.upMul.uplink(l) - 1) * 100) + '% faster');
+  else if (id === 'primed') n.push('every drop starts with ' + (T.cpStart + 2 * l) + ' command points');
+  else if (id === 'shock') n.push('pod impacts hit ' + Math.round((D.upMul.shockDmg(l) - 1) * 100) + '% harder across a ring ' + Math.round((D.upMul.shockRad(l) - 1) * 100) + '% wider');
+  else if (id === 'medbay') n.push('downed troopers die ' + Math.round((1 - D.upMul.medbay(l)) * 100) + '% less often');
+  else if (id === 'target') n.push('call-ins scatter ' + Math.round((1 - D.upMul.target(l)) * 100) + '% less in bad weather');
+  else if (id === 'trainer') n.push('drills reach level ' + Math.min(D.LVL_MAX, T.drillCap + l + (f >= 2 ? 1 : 0)) + ' and give ' + Math.round(T.drillMore * l * 100) + '% more experience');
+  else if (id === 'arm1' || id === 'arm2') n.push('trooper weapons +' + 10 * (id === 'arm1' ? 1 : 1 + e) + '% damage');
+  else if (id === 'plate1' || id === 'plate2') n.push('trooper health +' + 12 * (id === 'plate1' ? 1 : 1 + e) + '%');
+  else if (id === 'walker') n.push('Strider walkers can be requisitioned');
+  fe.slice(0, f).forEach(function (x) { n.push(x[0] + ': ' + x[1]); });
+  return pvUp1(n.join('. '));
+};
+/* the choices a preview offers: { label, note, now, next } and what the scene needs for each */
+Game.pvVariants = function (G, sj) {
+  var out = [], seen = {}, t = sj.t;
+  function add(key, v) { if (!seen[key]) { seen[key] = 1; out.push(v); } }
+  function asc(a, c) { return a - c; }
+  if (sj.kind === 'call') {
+    var s = D.SUPPORT[sj.id], L = Game.cupLvl(G, sj.id), own = !!G.unlocked[sj.id], ev = D.SUPPORT_EVO[sj.id] || [];
+    [0, L, L + 1, D.CUP.evo[0], D.CUP.evo[1]].sort(asc).forEach(function (l) {
+      var k = D.CUP.evo.indexOf(l), now = own && l === L, next = own ? l === L + 1 : l === 0;
+      add(l, { L: l, now: now, next: next, label: (now ? 'Now: ' : own && next ? 'Next: ' : '') + (l ? 'Level ' + l : 'Base') + (k >= 0 && ev[k] ? ', ' + ev[k][0] : ''),
+        note: (l ? 'Power +' + Math.round(D.CUP.per * 100 * l) + '%, recharge ' : 'Recharge ') + Math.round(s.cd * Math.max(D.CUP.cdMin, 1 - D.CUP.cd * l)) + ' s' +
+          ev.filter(function (e, j) { return l >= D.CUP.evo[j]; }).map(function (e) { return '. ' + e[0] + ': ' + e[1]; }).join('') });
+    });
+  } else if (sj.kind === 'fit') {
+    var id = sj.id, u = D.UPGRADES[id], mx = Game.upMax(id), lv = Game.upLvl(G, id), fn = Game.fevo(G, id), fe = D.FIT_EVO[id] || [], st = [[0, 0], [lv, fn]], nx = '';
+    var fAt = function (l) { return mx ? 0 : Math.min(2, Math.floor(l / 5)); };
+    if (!mx || lv < mx) { st.push([lv + 1, fAt(lv + 1)]); nx = (lv + 1) + ':' + fAt(lv + 1); }
+    else if (fe.length && fn < 2) { st.push([lv, fn + 1]); nx = lv + ':' + (fn + 1); }      /* at the top, the next step is the evolution */
+    fe.forEach(function (e, k) { st.push(mx ? [mx, k + 1] : [5 * (k + 1), k + 1]); });
+    st.sort(function (a, c) { return a[0] - c[0] || a[1] - c[1]; }).forEach(function (q) {
+      var key = q[0] + ':' + q[1], now = q[0] === lv && q[1] === fn, ups = pvExt(G.ups), fv = Game.fevoMap(G);
+      ups[id] = q[0];
+      if (q[0] && u.need) ups[u.need] = Math.max(1, ups[u.need] || 0);
+      if (q[1]) fv[id] = q[1]; else delete fv[id];
+      add(key, { l: q[0], f: q[1], ups: ups, fevo: fv, now: now, next: key === nx,
+        label: (now ? 'Now: ' : key === nx ? 'Next: ' : '') + (!q[0] ? 'Without' : q[1] ? fe[q[1] - 1][0] + (mx === 1 ? '' : ', level ' + q[0]) : mx === 1 ? 'Fitted' : 'Level ' + q[0]),
+        note: Game.pvFitNote(id, q[0], q[1]) });
+    });
+  } else if (sj.kind === 'gear') {
+    var g = D.GEAR[sj.id], mine = t && t.gear ? t.gear[g.slot] : null, cur = mine && mine.k === sj.id ? mine.l || 1 : 0, other = mine && mine.k !== sj.id ? mine : null, gn = cur + 1;
+    [0, 1, cur, gn, 5, 10].sort(asc).forEach(function (l) {
+      var now = !!t && l === cur, next = l === gn, evn = l && l % 5 === 0 ? Game.gearEvo({ k: sj.id, l: l }) : '';
+      add(l, { l: l, now: now, next: next, label: (now ? 'Now: ' : next && t ? 'Next: ' : '') + (l ? 'Level ' + l + (evn ? ', ' + evn : '') : other ? D.GEAR[other.k].name + ' ' + (other.l || 1) : 'Without'),
+        note: l ? pvUp1(Game.gearNow({ k: sj.id, l: l })) : other ? 'As now: ' + Game.gearNow(other) : 'Nothing in the ' + D.GEAR_SLOTS[g.slot].toLowerCase() + ' slot' });
+    });
+  } else if (sj.kind === 'ua') {
+    var ul = t ? Math.min(D.UPARMOR.max, t.ua || 0) : 0;
+    for (var l = 0; l <= D.UPARMOR.max; l++) out.push({ l: l, now: !!t && l === ul, next: l === Math.min(D.UPARMOR.max, ul + 1),
+      label: (t && l === ul ? 'Now: ' : t && l === ul + 1 ? 'Next: ' : '') + Game.uaName(l), note: pvUp1(Game.uaText(l)) });
+  } else if (sj.kind === 'aug') {
+    var a = D.AUGMENTS[sj.id], has = !!t && (t.aug || []).indexOf(sj.id) >= 0;
+    out.push({ on: false, now: !!t && !has, next: false, label: (t && !has ? 'Now: ' : '') + 'Without', note: 'The same squad without it' });
+    out.push({ on: true, now: has, next: !has, label: (has ? 'Now: ' : '') + 'With ' + a.name, note: a.text });
+  } else {
+    var c = D.CLASSES[sj.id], b0 = sj.base;
+    (b0 ? [b0.lvl, 5, 10] : [1, 3, 5, 10]).sort(asc).forEach(function (l) {
+      var now = !!b0 && l === b0.lvl;
+      add(l, { lvl: l, now: now, next: b0 ? now : l === 3, label: (now ? 'As they are, level ' : 'Level ') + l,
+        note: c.ab.name + ' every ' + Math.round(c.ab.cd * (l >= 3 ? 0.75 : 1)) + ' s' + (sj.id === 'medic' && l >= 3 ? ', and a downed trooper can be revived' : '') +
+          (l > 1 ? '. ' + Math.round(100 * T.lvlHp * (l - 1)) + '% more health and ' + Math.round(100 * T.lvlDmg * (l - 1)) + '% more damage than level 1' : '') });
+    });
+  }
+  return out;
+};
+/* the scene for one choice: Sim.stage options in sc.o, and the call-in the preview makes at sc.callAt */
+Game.pvScene = function (G, sj, v, fk) {
+  var cy = Game.PV_H / 2, o = { seed: 11, faction: fk, env: 'ash', weather: 'clear', tier: 3, w: Game.PV_W, h: Game.PV_H, ups: G.ups || {}, cup: G.cup || {}, fevo: Game.fevoMap(G) };
+  var sc = { o: o, dur: Game.PV_T, callAt: 1 }, t, sq, id;
+  if (sj.kind === 'fit') { o.ups = v.ups; o.fevo = v.fevo; }
+  if (sj.kind === 'call' || (sj.kind === 'fit' && (sj.id === 'reserve3' || sj.id === 'target'))) {
+    /* the squad holds on the left; the call-in goes in on a pack asleep on the right, or among the squad */
+    id = sj.kind === 'call' ? sj.id : sj.id === 'reserve3' ? 'reinforce' : 'lance';
+    if (sj.kind === 'call') { o.cup = pvExt(o.cup); o.cup[id] = v.L; }
+    var evac = id === 'shuttle' || id === 'teleport', px = evac ? 470 : 540;
+    sq = pvLine([pvTr('rifle', 3, 0), pvTr('heavy', 3, 1), pvTr(evac ? 'rifle' : 'medic', 3, 2), pvTr('engineer', 3, 3)], 96, { ord: 'hold' });
+    if (id === 'reinforce' || evac) o.reserves = [pvTr('rifle', 3, 4), pvTr('scout', 3, 5), pvTr('heavy', 3, 6), pvTr('flamer', 3, 7)];
+    if (evac) { sq[1].down = 1; sq[1].x = 205; sq[1].y = cy + 20; }
+    if (id === 'supply') sq.forEach(function (q) { q.hp = 0.4; q.ab = 30; });
+    if (id === 'weather') o.weather = 'storm';
+    if (sj.id === 'target') o.weather = 'fog';      /* fog scatters every call-in */
+    o.supports = [id]; o.squad = sq; o.foes = pvPack(fk, px, cy, 1); o.camp = { x: px, y: cy };
+    sc.call = { id: id, x: px, y: cy, ang: 0 }; sc.callId = id; sc.evac = evac;
+    if (id === 'reinforce') sc.call.x = 300;
+    else if (id === 'supply') sc.call.x = 150;
+    else if (D.SUPPORT[id].pod) sc.call.x = 330;
+    else if (evac) { sc.call.x = sq[1].x + (id === 'shuttle' ? 30 : 0); sc.call.y = sq[1].y; }
+    if (sj.id === 'target') sc.mark = 'AIMED HERE';
+  } else if (sj.kind === 'fit' && PV_DROP.indexOf(sj.id) >= 0) {
+    /* a real drop onto the edge of a pack: the pods, their blast and what comes out of them */
+    var seats = 4 + (o.ups.pod5 ? 1 : 0) + (o.ups.pod6 ? 1 : 0), cl = ['rifle', 'heavy', 'medic', 'engineer', 'flamer', 'scout'].slice(0, seats), nw = Math.min(3, o.ups.podbay || 0), k;
+    o.squad = cl.map(function (c, j) { return { tr: pvTr(c, 3, j) }; });
+    o.wings = [];
+    for (k = 0; k < nw; k++) o.wings.push(cl.map(function (c, j) { return pvTr(c, 3, 10 + 10 * k + j); }));
+    o.foes = pvPack(fk, 480, cy, 1.3); o.camp = { x: 480, y: cy };
+    o.drop = [{ x: 410, y: cy }].concat(o.wings.map(function (w, j) { return { x: 450 + 40 * j, y: j % 2 ? cy + 125 : cy - 125 }; }));
+  } else if (sj.kind === 'fit') {
+    /* armory, plating and the walker bay: the squad against a pack that comes at once */
+    var dl = ['rifle', 'heavy', 'rifle', 'medic'].map(function (c, j) { return pvTr(c, 3, j); });
+    if (sj.id === 'walker' && o.ups.walker) dl.push(pvTr('walker', 3, 4));
+    o.squad = pvLine(dl, 150, { ord: 'push' }); o.foes = pvPack(fk, 480, cy, 1.4); o.awake = true;
+  } else if (sj.kind === 'gear' || sj.kind === 'ua') {
+    /* one trooper alone against a small pack */
+    t = pvTr(sj.cls, 0, 0, sj.t);
+    if (sj.kind === 'ua') t.ua = v.l;
+    else { var sl = D.GEAR[sj.id].slot; t.gear = pvExt(t.gear); if (v.l) t.gear[sl] = { k: sj.id, l: v.l }; else if (t.gear[sl] && t.gear[sl].k === sj.id) delete t.gear[sl]; }
+    o.squad = [{ tr: t, x: 190, y: cy, ord: 'push' }]; o.foes = pvPack(fk, 470, cy, 0.35, true); o.awake = true; o.tier = 1;
+  } else if (sj.kind === 'aug') {
+    /* the trooper with two squadmates, powers ready a second in */
+    t = pvTr(sj.cls, 0, 0, sj.t);
+    var keep = (t.aug || []).filter(function (q) { return q !== sj.id; }), al;
+    t.aug = v.on ? [sj.id].concat(keep) : keep;
+    al = [t, pvTr('rifle', 3, 1), pvTr(sj.id === 'phoenix' ? 'rifle' : 'medic', 3, 2)];
+    if (sj.id === 'mechlink') al.push(pvTr('walker', 3, 3));
+    o.squad = pvLine(al, 160, { ord: 'push', pw: 1 });
+    if (sj.id === 'adrenal') o.squad[0].hp = 0.35;
+    if (sj.id === 'phoenix') o.squad[0].hp = 0.08;      /* close to falling, so the core fires */
+    o.foes = pvPack(fk, 470, cy, 0.9); o.awake = true;
+  } else {
+    /* the class with two Riflemen, its ability ready a moment in; a Medic gets a downed trooper to reach */
+    t = pvTr(sj.id, v.lvl, 0, sj.base);
+    o.squad = pvLine([t, pvTr('rifle', 3, 1), pvTr('rifle', 3, 2)], 170, { ord: 'push' });
+    o.squad[0].ab = 1.5;
+    if (sj.id === 'medic') o.squad[1].down = 1;
+    o.foes = pvPack(fk, 480, cy, 0.9); o.awake = true;
+  }
+  return sc;
+};
+/* the preview's own move: the call-in, once, at sc.callAt */
+Game.pvScript = function (b, sc) {
+  var c = sc.call;
+  if (!c || sc.called || b.t < sc.callAt) return;
+  sc.called = true;
+  if (!Sim.call(b, c.id, c.x, c.y, c.ang || 0) && sc.mark && !b.headless) b.fx.push({ k: 'text', x: c.x, y: c.y - 20, s: sc.mark, c: '#ffcf5a' });
+};
+/* one choice played out of sight for the whole scene: kills, damage dealt, the squad's health lost as a share, troopers
+   down, when the field was clear (-1 for not), the call-in's own kills and the troopers taken aboard */
+Game.pvRun = function (G, sj, v, fk) {
+  var sc = Game.pvScene(G, sj, v, fk), b = Sim.stage(sc.o), dt = Game.PV_STEP, n = Math.round(sc.dur / dt), clear = -1, i, k, dealt = 0, lost = 0, all = 0, down = 0;
+  b.headless = true;
+  for (i = 0; i < n; i++) { Game.pvScript(b, sc); Sim.step(b, dt); if (clear < 0 && b.landed && b.enemies === 0) clear = b.t; }
+  for (k in b.stats.dmgT) dealt += b.stats.dmgT[k];
+  b.deployed.forEach(function (u) { all += u.max; if (u.alive) lost += Math.max(0, u.max - u.hp); else { lost += u.max; down++; } });
+  return { kills: b.kills, dealt: Math.round(dealt), lost: all ? Math.round(100 * lost / all) : 0, down: down, clear: clear,
+    call: sc.callId ? b.callKills[sc.callId] || 0 : null, evac: sc.evac ? b.stats.evac : null };
 };
 
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -10,6 +10,7 @@ D.GROW = [{ dx: 640, dy: 0, camps: 2, side: 'east' }, { dx: 0, dy: 400, camps: 3
 
 D.TUNE = {
   extraPod: 0.06, bunks: 4, autoKeep: 150,
+  autoUpKeep: 300,         // Auto upgrade buys gear levels and up-armor only while this much requisition stays in the bank
   replayPay: 0.5,          // share of a zone's reward paid for clearing it again on the same tour
   lootChance: 0.06, lootElite: 0.25,      // chance a hostile drops a supply, on every mission; elites (cost 4 and up) more often, a boss always
   fetchReach: 420, fetchHold: 240, fetchSafe: 140,      // a trooper with nothing to shoot goes for a drop this close; holders keep within fetchHold of the post; none with an awake hostile within fetchSafe of it
@@ -820,7 +821,8 @@ D.GEAR_WORD = { dmg: 'damage', range: 'range', rate: 'rate of fire', hp: 'health
    the damage that gets through (compounding) and spd off speed. From heavyAt the trooper counts as armored: kinetic
    fire, flame and claws do less, armor piercing and energy weapons more. It stays with the trooper and is lost with them. */
 D.UPARMOR = { max: 5, cost: 55, grow: 1.5, hp: 0.06, taken: 0.04, spd: 0.025, heavyAt: 5,
-  names: ['Reinforced', 'Up-armored', 'Heavy plate', 'Assault plate', 'Juggernaut'] };
+  names: ['Reinforced', 'Up-armored', 'Heavy plate', 'Assault plate', 'Juggernaut'],
+  auto: ['heavy', 'flamer', 'vanguard', 'walker'] };      // the classes Auto upgrade fits up-armor to: the ones that stand in front
 /* Call-in upgrades: every level adds 12% to the call-in's damage and healing and takes 4% off its recharge (to half at most).
    Level 3 and level 6 are evolutions that change how it works. There is no top level; each costs grow times the one before. */
 D.CUP = { per: 0.12, cd: 0.04, cdMin: 0.5, evo: [3, 6], base: 30, perCp: 10, grow: 1.35 };

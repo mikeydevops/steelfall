@@ -236,6 +236,36 @@ Sim.create = function (spec) {
   return b;
 };
 
+/* ------------------------------------------------------------------ a staged scene, for the previews (Game.pvScene)
+   A small field with no camps of its own, no hazards, and no win, loss or clock. o.squad: [{ tr, x, y, ord, hp, ab, pw, down }]
+   (hp: a share of health; ab and pw: seconds to the ability and to every augment power; down: starts downed).
+   o.foes: [{ k, x, y }], asleep in one camp at o.camp until something hits them or a trooper comes near, unless o.awake.
+   o.drop: landing zones, one for the squad pod and one for each of o.wings; the pods fall as on a real drop. */
+Sim.stage = function (o) {
+  var b = Sim.create({ seed: o.seed || 7, env: o.env || 'ash', weather: o.weather || 'clear', faction: o.faction || 'brood', type: 'endless', tier: o.tier || 3,
+    ups: o.ups || {}, cup: o.cup || {}, fevo: o.fevo || {}, aid: {}, diff: 'normal', grow: false, askClear: false,
+    squad: (o.squad || []).map(function (q) { return q.tr; }), wings: o.wings || [], reserves: o.reserves || [], supports: o.supports || [] });
+  var c = o.camp || {}, foes = o.foes || [];
+  b.stage = true; b.type = 'stage'; b.timeout = 1e9; b.debT = 1e9;
+  b.obst = []; b.vents = []; b.zones = []; b.haz = [];
+  b.W = o.w || 720; b.H = o.h || 405; b.cx = b.px = b.W / 2; b.cy = b.py = b.H / 2;
+  b.camps = foes.length ? [{ x: c.x || b.W * 0.7, y: c.y || b.H / 2, awake: !!o.awake, wakeAt: 1e9 }] : [];
+  foes.forEach(function (f) { if (b.fac.units[f.k]) makeEnemy(b, f.k, f.x, f.y, 0).a = Math.PI; });
+  b.cpMax = Math.max(b.cpMax, 30); b.cp = b.cpMax;
+  if (o.drop) { o.drop.forEach(function (z) { Sim.deploy(b, z.x, z.y); }); return b; }
+  b.phase = 'fight'; b.landed = true; b.landT = 0; b.anchor = { x: o.ax || 110, y: o.ay || b.H / 2 };
+  (o.squad || []).forEach(function (q) {
+    var u = makeTrooper(b, q.tr, q.x, q.y);
+    u.order = q.ord || 'push'; u.own = u.order !== 'push'; u.ax = q.x; u.ay = q.y;
+    if (q.hp) u.hp = Math.max(1, Math.round(u.max * q.hp));
+    if (q.ab !== undefined) u.ab = q.ab;
+    if (q.pw !== undefined && u.augs) u.augs.forEach(function (p) { p.t = q.pw; });
+    if (q.down) kill(b, u, null);
+  });
+  squadInfo(b);
+  return b;
+};
+
 /* cover and hazards on a stretch of ground: the whole field when the drop starts, or a strip of new ground later.
    frac is its size against a starting field; pts are spots kept clear (the camps, and on new ground the squad) */
 function dress(b, x0, y0, x1, y1, pts, frac) {
@@ -999,7 +1029,7 @@ function evacuate(b, s) {
     if (!u.downed || u.evac || dist(u, s) > s.rad) continue;
     u.evac = true; b.downed.splice(i, 1); b.stats.evac++; n++;
     var at = b.units.indexOf(u); if (at >= 0) b.units.splice(at, 1);
-    if (s.k === 'beam') fx(b, { k: 'blink', x: u.x, y: u.y });
+    if (s.k === 'beam') fx(b, { k: 'tele', x: u.x, y: u.y, r: u.r, u: u });      /* lifted in a column of light */
     else fx(b, { k: 'tracer', x1: u.x, y1: u.y, x2: s.x, y2: s.y, c: '#7fe1ff', w: 1.5 });
   }
   if (n) fx(b, { k: 'text', x: s.x, y: s.y - 36, s: n + ' taken aboard', c: '#7fe1ff' });
@@ -1149,6 +1179,7 @@ Sim.extract = function (b) {
   if (b.type === 'endless' && b.survived < T.endlessMin) return false;      /* an endless drop lifts out only after wave 5 */
   b.extractT = T.extractTime;
   Sim.setStance(b, 'hold');
+  if (b.anchor) fx(b, { k: 'text', x: b.anchor.x, y: b.anchor.y - 60, s: 'EMERGENCY TELEPORT: LOCKING ON', c: '#d8b8ff', big: true });
   return true;
 };
 
@@ -1287,7 +1318,7 @@ function stepPods(b, dt) {
 
 function landPod(b, p) {
   p.landed = true;
-  if (p.soft) { fx(b, { k: p.kind === 'beam' ? 'blink' : 'emerge', x: p.x, y: p.y }); return; }      /* a shuttle or a beam: no blast, nothing left behind */
+  if (p.soft) { fx(b, { k: p.kind === 'beam' ? 'telein' : 'emerge', x: p.x, y: p.y }); return; }      /* a shuttle or a beam: no blast, nothing left behind */
   var mul = D.upMul.shockDmg(b.ups.shock || 0), rad = T.podRad * D.upMul.shockRad(b.ups.shock || 0), i, u;
   if (p.kind === 'wing' && fev(b, 'podbay', 1)) mul *= D.FIT_NUM.wingBlast;      /* Pathfinder pods */
   fx(b, { k: 'podhit', x: p.x, y: p.y, r: rad });
@@ -2703,6 +2734,7 @@ function check(b, dt) {
     e++; if (u.keyT) keys++; if (u.boss) boss = true;
   }
   b.enemies = e; b.keysLeft = keys; b.bossAlive = boss;
+  if (b.stage) return;      /* a preview: nothing is won or lost, and no clock runs */
   var won = false;
   if (b.grown > 0) won = e === 0;      /* after a push: every hostile on the field, old ground and new */
   else if (b.type === 'clear') won = e === 0;
@@ -2724,7 +2756,7 @@ function check(b, dt) {
   var held = b.secured || (b.type === 'boss' && b.bossDown);
   if (b.extractT >= 0) {
     b.extractT -= dt;
-    if (b.extractT <= 0 && b.alive0 > 0) return finish(b, held || b.type === 'endless' ? 'won' : 'extracted');
+    if (b.extractT <= 0 && b.alive0 > 0) { b.lifted = true; return finish(b, held || b.type === 'endless' ? 'won' : 'extracted'); }      /* the renderer shows them lifted */
   }
   var pending = false;
   for (i = 0; i < b.pods.length; i++) { var p = b.pods[i]; if (p.out < p.load.length) pending = true; }

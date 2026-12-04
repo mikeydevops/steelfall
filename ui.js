@@ -109,6 +109,13 @@ var SND = {
     tone(M, s, 'sine', 80 * p, 20, 1.3, 1.4);
     tone(M, s, 'sawtooth', 1600 * p, 60, 0.9, 0.14, 0, 0.4);
   }],
+  tele: [0.12, 0.9, 1, function (M, t, p) {   /* a teleport: a rising shimmer, a ping at the top, a soft thump under it */
+    tone(M, t, 'sine', 320 * p, 1800 * p, 0.45, 0.12, 0.02, 0.5);
+    tone(M, t, 'triangle', 640 * p, 3200 * p, 0.4, 0.05, 0.02, 0.6);
+    hiss(M, t, 'bandpass', 2000, 9000, 3, 0.5, 0.25, 0.05, 0.6);
+    tone(M, t + 0.42, 'sine', 1800 * p, 2400 * p, 0.3, 0.06, 0.003, 0.7);
+    tone(M, t, 'sine', 90, 50, 0.3, 0.3);
+  }],
   zap: [0.08, 0.35, 0, function (M, t, p) {   /* ion and lightning: a sharp electric snap */
     tone(M, t, 'square', 1900 * p, 180, 0.2, 0.12, 0, 0.25);
     tone(M, t, 'sawtooth', 2600 * p, 500, 0.14, 0.08);
@@ -217,11 +224,11 @@ R.sound = sound;
 /* ------------------------------------------------------------------ music
    A slow score built on the spot, never a file: one theme for the sector (the title and the ship) and one for each world
    (its briefings, drops and debriefs). The zone's ground lays its own texture over the theme, and an awake fight brings in
-   a low pulse. It runs into the same mixer as the sounds, so a blast pushes it down. Off unless Music is on. */
+   the fight score over it. It runs into the same mixer as the sounds, so a blast pushes it down. Off unless Music is on. */
 var MUS = { G: null, I: null, timer: 0, gest: false, vol: 0.55 };
 var MODES = {
   dorian: [0, 2, 3, 5, 7, 9, 10], phrygian: [0, 1, 3, 5, 7, 8, 10], lydian: [0, 2, 4, 6, 7, 9, 11], mixo: [0, 2, 4, 5, 7, 9, 10],
-  aeolian: [0, 2, 3, 5, 7, 8, 10], harmonic: [0, 2, 3, 5, 7, 8, 11], whole: [0, 2, 4, 6, 8, 10]
+  aeolian: [0, 2, 3, 5, 7, 8, 10], harmonic: [0, 2, 3, 5, 7, 8, 11], whole: [0, 2, 4, 6, 8, 10], ionian: [0, 2, 4, 5, 7, 9, 11]
 };
 /* root: the drone's MIDI note. step: seconds a beat; bar: beats a bar; hold: bars a chord; prog: the chords, as scale steps.
    notes: how often the lead plays; lo and hi: its range in scale steps, two octaves over the root. tex: the texture with no ground under it.
@@ -235,6 +242,10 @@ var THEMES = {
   myrrhwood: { name: 'The Bloom', lvl: 0.32, root: 35, mode: 'aeolian', step: 0.55, bar: 8, hold: 2, prog: [0, 5, 2, 6], pad: 'wobble', drone: 'triangle', lead: 'drop', notes: 0.12, lo: 0, hi: 9 },
   ironfall: { name: 'Home Fleet Graveyard', lvl: 0.53, root: 31, mode: 'aeolian', step: 0.6, bar: 8, hold: 2, prog: [0, 5, 6, 0, 3, 5, 4, 0], pad: 'brass', drone: 'sawtooth', lead: 'horn', notes: 0.06, lo: 0, hi: 7 },
   stormhold: { name: 'Lightning Towers', lvl: 0.46, root: 42, mode: 'harmonic', step: 0.25, bar: 16, hold: 1, prog: [0, 5, 3, 4], pad: 'dark', drone: 'sawtooth', arp: 1, notes: 0, pulse: 'x.......x.....x.' },
+  /* the march for a freed world or a cleared sector: tune is the melody as [scale step, eighths], null a rest; fadeIn: seconds to come in */
+  triumph: { name: 'Victory March', lvl: 0.36, root: 38, mode: 'ionian', step: 0.25, bar: 8, hold: 1, prog: [0, 3, 4, 0, 5, 3, 4, 0], pad: 'brass', drone: null, notes: 0, lo: 0, hi: 7, fadeIn: 0.4,
+    tune: [[4, 1], [4, 1], [4, 1], [7, 5], [8, 2], [7, 2], [5, 2], [3, 2], [4, 3], [6, 1], [8, 2], [6, 2], [7, 6], [null, 2],
+      [5, 2], [7, 2], [9, 2], [7, 2], [8, 3], [7, 1], [5, 2], [3, 2], [4, 2], [6, 2], [8, 2], [10, 2], [9, 2], [7, 6]] },
   nullreach: { name: 'The First Rift', lvl: 0.26, root: 37, mode: 'whole', step: 0.8, bar: 8, hold: 2, prog: [0, 2, 1, 3], pad: 'void', drone: 'sine', glide: 1, lead: 'swell', notes: 0.07, lo: 0, hi: 8 }
 };
 /* the pads: oscillator shapes and their detune in cents, the lowpass, the level; sweep opens the filter, vib wobbles, sink sags the pitch, up lifts an octave */
@@ -295,10 +306,12 @@ function musicGraph(ctx, dest) {
 /* one playing theme: its own fade, and an echo for the lead */
 function mInst(G, key, env, t) {
   var th = THEMES[key], c = G.ctx, g = c.createGain(), echo = c.createDelay(2), fb = c.createGain(), dark = mFilter(c, 'lowpass', 2200), back = c.createGain();
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(th.lvl || 1, t + 4); g.connect(G.bus);
+  var duck = c.createGain(), fg = c.createGain(), fsend = c.createGain(), k = Math.max(1, Math.round(th.step / FIGHT.step));
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(th.lvl || 1, t + (th.fadeIn || 4)); g.connect(duck); duck.connect(G.bus);
+  fg.gain.value = FIGHT.lvl; fsend.gain.value = FIGHT.room; fg.connect(G.out); fg.connect(fsend); fsend.connect(G.bus);
   echo.delayTime.value = Math.min(1.8, th.step * 3); fb.gain.value = 0.3; back.gain.value = 0.45;
   echo.connect(dark); dark.connect(fb); fb.connect(echo); dark.connect(back); back.connect(g);
-  return { G: G, key: key, th: th, sc: MODES[th.mode], env: env, g: g, echo: echo, t: t + 0.05, n: 0, ci: -1, cd: 0, deg: Math.round((th.lo + th.hi) / 2) || 0, rest: false, texT: 0, heat: 0 };
+  return { G: G, key: key, th: th, sc: MODES[th.mode], env: env, g: g, duck: duck, fg: fg, f: { n: 0, k: k, step: th.step / k }, echo: echo, t: t + 0.05, n: 0, ci: -1, cd: 0, deg: Math.round((th.lo + th.hi) / 2) || 0, rest: false, texT: 0, heat: 0 };
 }
 function mPad(I, t, notes, dur) {
   var c = I.G.ctx, p = PADS[I.th.pad], atk = Math.min(3, dur * 0.4), rel = 3.5, end = t + dur + rel + 0.2;
@@ -364,6 +377,108 @@ function mTick(I, t, vol) {
   var c = I.G.ctx, n = mNoise(I.G, t, t + 0.06), x = mFilter(c, 'highpass', 6500);
   n.connect(x); x.connect(mEnv(c, t, vol, 0.002, 0, 0.04, I.g));
 }
+/* ------------------------------------------------------------------ the fight score
+   Drums, a low string figure, snare, brass and a high tremolo on a grid of about 0.22 s that divides the theme's beat, so the
+   two keep time. It takes the theme's key and its chord of the moment, so they never clash. Heat brings it in layer by layer:
+   drums first, the strings from 0.2, snare from 0.45, brass from 0.5, crashes from 0.65, tremolo and rolls from 0.7.
+   lvl: its level; room: how much goes to the music's room (the drums stay mostly dry); duck: how far the calm theme steps back */
+var FIGHT = { step: 0.22, lvl: 0.55, room: 0.22, duck: 0.5, drum: 'B..b..b.B..b.bb.', ost: [0, 0, 4, 0, 0, 4, 7, 4] };
+function mFight(I, t) {
+  var h = I.heat, F = I.f, j;
+  I.duck.gain.setTargetAtTime(1 - FIGHT.duck * Math.min(1, h * 1.2), t, 0.8);
+  if (h < 0.06) { F.n = 0; return; }      /* calm again: the next fight starts its phrase from the top */
+  for (j = 0; j < F.k; j++) { mFightStep(I, t + j * F.step, F.n); F.n++; }
+}
+function mFightStep(I, t, n) {
+  var h = I.heat, hh = Math.min(1, h * 1.4), s8 = n % 8, s32 = n % 32, d = FIGHT.drum.charAt(n % 16), st = I.f.step;
+  if (d === 'B') mTaiko(I, t, 0.2 * hh, true); else if (d === 'b') mTaiko(I, t, 0.11 * hh, false);
+  if (h > 0.2) mOst(I, t, mNote(I, I.cd + FIGHT.ost[s8], 12), h);
+  if (h > 0.45 && s8 % 4 === 2) mSnare(I, t, 0.075 * h);
+  if (h > 0.7 && s32 >= 28) { mSnare(I, t, 0.025 + 0.012 * (s32 - 28)); mSnare(I, t + st / 2, 0.03 + 0.012 * (s32 - 28)); }      /* a roll into the next phrase */
+  if (h > 0.5 && (s8 === 0 || (h > 0.8 && s8 === 3))) mStab(I, t, h, st);
+  if (h > 0.7 && s8 === 0) mTrem(I, t, st * 8, h);
+  if (h > 0.65 && s32 === 0) mCrash(I, t, 0.05 * h);
+}
+/* a big drum: a falling low tone, a thud of noise, a knock on top for small speakers */
+function mTaiko(I, t, vol, big) {
+  var c = I.G.ctx, o = mOsc(c, 'sine', big ? 92 : 120, t, t + 0.7), e = mEnv(c, t, vol, 0.003, 0, big ? 0.6 : 0.35, I.fg), n = mNoise(I.G, t, t + 0.1), x = mFilter(c, 'lowpass', big ? 380 : 600, 1), y = mFilter(c, 'bandpass', 1300, 1.5);
+  o.frequency.exponentialRampToValueAtTime(big ? 42 : 60, t + (big ? 0.32 : 0.2)); o.connect(e);
+  n.connect(x); x.connect(mEnv(c, t, vol * 0.6, 0.002, 0, 0.09, I.fg));
+  n.connect(y); y.connect(mEnv(c, t, vol * 0.18, 0.001, 0, 0.04, I.fg));
+}
+/* the driving figure: two rough saws a little apart, short, the filter opening as it heats up; a low octave from 0.6 */
+function mOst(I, t, m, h) {
+  var c = I.G.ctx, f = mtof(m), x = mFilter(c, 'lowpass', 450 + 1900 * h, 3), e = mEnv(c, t, 0.035 + 0.035 * h, 0.004, 0.03, 0.15, I.fg);
+  x.connect(e); mOsc(c, 'sawtooth', f, t, t + 0.25, -8).connect(x); mOsc(c, 'sawtooth', f, t, t + 0.25, 8).connect(x);
+  if (h > 0.6) mOsc(c, 'sine', f / 2, t, t + 0.25).connect(mEnv(c, t, 0.05 * h, 0.004, 0.03, 0.14, I.fg));
+}
+function mSnare(I, t, vol, to) {
+  var c = I.G.ctx, n = mNoise(I.G, t, t + 0.2), x = mFilter(c, 'bandpass', 2100, 0.8), d = to || I.fg;
+  n.connect(x); x.connect(mEnv(c, t, vol, 0.002, 0, 0.15, d));
+  mOsc(c, 'triangle', 185, t, t + 0.1).connect(mEnv(c, t, vol * 0.7, 0.002, 0, 0.07, d));
+}
+/* a brass hit on the chord: bright saws through a filter that snaps open and closes */
+function mStab(I, t, h, st) {
+  var c = I.G.ctx, len = st * 1.1, i, f, x, e;
+  for (i = 0; i < 3; i++) {
+    f = mtof(mNote(I, I.cd + i * 2, 24)); x = mFilter(c, 'lowpass', f * 1.5, 1.4);
+    x.frequency.setValueAtTime(f * 1.5, t); x.frequency.linearRampToValueAtTime(f * 6, t + 0.04); x.frequency.exponentialRampToValueAtTime(f * 2, t + len + 0.3);
+    e = mEnv(c, t, 0.022 * h, 0.015, len, 0.35, I.fg); x.connect(e);
+    mOsc(c, 'sawtooth', f, t, t + len + 0.5, -6).connect(x); mOsc(c, 'sawtooth', f, t, t + len + 0.5, 6).connect(x);
+  }
+}
+/* high strings shaking on the chord's fifth for a bar */
+function mTrem(I, t, dur, h) {
+  var c = I.G.ctx, f = mtof(mNote(I, I.cd + 4, 36)), x = mFilter(c, 'lowpass', 3200, 0.7), e = mEnv(c, t, 0.014 * h, dur * 0.4, dur * 0.4, dur * 0.3, I.fg), tg = c.createGain(), lg = c.createGain(), end = t + dur + 0.2;
+  tg.gain.value = 0.5; lg.gain.value = 0.5; mOsc(c, 'sine', 11, t, end).connect(lg); lg.connect(tg.gain);
+  x.connect(tg); tg.connect(e);
+  mOsc(c, 'sawtooth', f, t, end, -5).connect(x); mOsc(c, 'sawtooth', f, t, end, 5).connect(x);
+}
+function mCrash(I, t, vol, to) {
+  var c = I.G.ctx, n = mNoise(I.G, t, t + 1.8), x = mFilter(c, 'highpass', 4500, 0.7), d = to || I.fg;
+  n.connect(x); x.connect(mEnv(c, t, vol, 0.002, 0, 1.6, d));
+  mOsc(c, 'sine', 55, t, t + 1.2).connect(mEnv(c, t, vol * 1.6, 0.004, 0, 1, d));
+}
+/* ------------------------------------------------------------------ the Victory March
+   One pass is the eight bar tune over the chords in prog; the second pass adds a harmony a third under it and bells an
+   octave over it, then it goes round again. Under it: oom-pah bass on the chord, timpani on each bar, a snare march, crashes. */
+function mTuneAt(th) {
+  if (!th._at) { var at = {}, s = 0; th.tune.forEach(function (q) { at[s] = q; s += q[1]; }); th._at = at; th._len = s; }
+  return th._at;
+}
+function mTune(I, t, n) {
+  var th = I.th, at = mTuneAt(th), s = n % th._len, pass = Math.floor(n / th._len) % 2, s8 = n % 8, bar = Math.floor(s / 8), q = at[s], len;
+  if (q && q[0] !== null) {
+    len = q[1] * th.step;
+    mBrass(I, t, mNote(I, q[0], 24), len * 0.92, 0.05);
+    if (pass) { mBrass(I, t, mNote(I, q[0] - 2, 24), len * 0.92, 0.028); mBell(I, t, mNote(I, q[0], 36)); }
+  }
+  if (s8 === 0 || s8 === 4) mTuba(I, t, mNote(I, I.cd + (s8 ? 4 : 0), 12), th.step * 3);
+  if (s8 === 0) mTimp(I, t, mNote(I, I.cd, 12), bar % 4 === 0 ? 0.16 : 0.1);
+  if (s8 === 0 || s8 === 2 || s8 === 3 || s8 === 4 || s8 === 6) mSnare(I, t, s8 === 0 || s8 === 4 ? 0.06 : 0.035, I.g);
+  if (s8 === 7 && bar % 4 === 3) { mSnare(I, t, 0.04, I.g); mSnare(I, t + th.step / 2, 0.055, I.g); }      /* a roll into each half */
+  if (s8 === 0 && bar % 4 === 0) mCrash(I, t, 0.045, I.g);
+}
+function mBrass(I, t, m, len, vol) {
+  var c = I.G.ctx, f = mtof(m), x = mFilter(c, 'lowpass', f * 1.3, 1.1), e = mEnv(c, t, vol, 0.03, Math.max(0, len - 0.03), 0.22, I.g), end = t + len + 0.4;
+  x.frequency.setValueAtTime(f * 1.3, t); x.frequency.linearRampToValueAtTime(f * 4.5, t + 0.07); x.frequency.linearRampToValueAtTime(f * 2.6, t + len);
+  x.connect(e); e.connect(I.echo);
+  mOsc(c, 'sawtooth', f, t, end, -6).connect(x); mOsc(c, 'sawtooth', f, t, end, 6).connect(x);
+  mOsc(c, 'triangle', f / 2, t, end).connect(mEnv(c, t, vol * 0.5, 0.03, Math.max(0, len - 0.03), 0.2, I.g));
+}
+function mBell(I, t, m) {
+  var c = I.G.ctx, f = mtof(m), i, p, e;
+  for (i = 0; i < STRIKES.bell.length; i++) { p = STRIKES.bell[i]; e = mEnv(c, t, 0.016 * p[1], 0.003, 0, p[2] * 0.6, I.g); mOsc(c, 'sine', f * p[0], t, t + p[2]).connect(e); }
+}
+function mTuba(I, t, m, len) {
+  var c = I.G.ctx, f = mtof(m), x = mFilter(c, 'lowpass', 420, 1), e = mEnv(c, t, 0.085, 0.02, len * 0.5, 0.18, I.g);
+  x.connect(e); mOsc(c, 'triangle', f, t, t + len + 0.3).connect(x); mOsc(c, 'sawtooth', f, t, t + len + 0.3).connect(mEnv(c, t, 0.015, 0.02, len * 0.5, 0.15, x));
+}
+function mTimp(I, t, m, vol) {
+  var c = I.G.ctx, f = mtof(m), o = mOsc(c, 'sine', f * 1.04, t, t + 1.1), n = mNoise(I.G, t, t + 0.06), x = mFilter(c, 'lowpass', 900, 1);
+  o.frequency.exponentialRampToValueAtTime(f, t + 0.08); o.connect(mEnv(c, t, vol, 0.003, 0, 0.9, I.g));
+  n.connect(x); x.connect(mEnv(c, t, vol * 0.35, 0.002, 0, 0.06, I.g));
+}
 /* the ground's texture: insects on the jungle, drips in the marsh, wind on sand and ice, creaks in ruins, a rumble under ash,
    chimes on the shard plains, bubbles in the spore beds, hulls groaning in the wreck fields, static, and the Rift breathing */
 function mTex(I, t) {
@@ -418,7 +533,7 @@ function mStep(I, t) {
   if (n % per === 0) {
     I.ci = (I.ci + 1) % th.prog.length; I.cd = th.prog[I.ci];
     mPad(I, t, [mNote(I, I.cd, 12), mNote(I, I.cd + 2, 12), mNote(I, I.cd + 4, 12)], per * th.step);
-    mDrone(I, t, per * th.step);
+    if (th.drone) mDrone(I, t, per * th.step);
   }
   if (n % th.bar === 0) I.rest = r() < 0.3;      /* some bars the lead sits out, so the line breathes */
   if (th.lead && !I.rest && r() < th.notes * (n % 4 === 0 ? 2 : n % 2 === 0 ? 1 : 0.35)) {
@@ -428,9 +543,9 @@ function mStep(I, t) {
     mLead(I, t, mNote(I, I.deg, 24));
   }
   if (th.arp) mArp(I, t);
-  if (th.pulse && th.pulse.charAt(n % th.pulse.length) === 'x') mThump(I, t, 0.06 + 0.12 * I.heat);
-  else if (!th.pulse && I.heat > 0.05 && n % (th.bar / 2) === 0) mThump(I, t, 0.16 * I.heat);
-  if (I.heat > 0.45 && n % 2 === 1) mTick(I, t, 0.025 * I.heat);
+  if (th.tune) mTune(I, t, n);
+  if (th.pulse && th.pulse.charAt(n % th.pulse.length) === 'x') mThump(I, t, 0.06 + 0.05 * I.heat);
+  mFight(I, t);
   mTex(I, t);
   I.n++;
 }
@@ -456,14 +571,16 @@ function mRun() {
   while (I.t < now + 0.6) { I.heat += (h - I.heat) * 0.12; mStep(I, I.t); I.t += I.th.step; }
 }
 function mFade(I) {
-  var g = I.g.gain, t = I.G.ctx.currentTime;
+  var g = I.g.gain, t = I.G.ctx.currentTime, fg = I.fg && I.fg.gain;
   try { g.cancelScheduledValues(t); g.setValueAtTime(Math.max(0.0001, g.value), t); g.exponentialRampToValueAtTime(0.0001, t + 3); } catch (e) {}
-  setTimeout(function () { try { I.g.disconnect(); I.echo.disconnect(); } catch (e) {} }, 16000);
+  if (fg) try { fg.cancelScheduledValues(t); fg.setValueAtTime(Math.max(0.0001, fg.value), t); fg.exponentialRampToValueAtTime(0.0001, t + 2); } catch (e) {}
+  setTimeout(function () { try { I.g.disconnect(); I.echo.disconnect(); if (I.fg) I.fg.disconnect(); } catch (e) {} }, 16000);
 }
 /* the theme this screen wants: a world's on its briefings, drops and debriefs (a skirmish takes the world of its ground), the sector's elsewhere */
 function musicWant() { return S.set.music ? themeHere() : null; }
 /* a song picked from the list plays on every screen, over the ground's own texture; follow leaves the pick out */
 function themeHere(follow) {
+  if (S.screen === 'debrief' && S.report && (S.report.sector || S.report.liberated) && THEMES.triumph) return { key: 'triumph', env: null };
   var z = S.zone, w = null, i, key, onZone = !!z && (S.screen === 'brief' || S.screen === 'orbit' || S.screen === 'battle' || S.screen === 'debrief');
   if (!follow && S.set.song && THEMES[S.set.song]) return { key: S.set.song, env: onZone ? z.env || null : null };
   if (onZone) {
@@ -485,10 +602,11 @@ var SONG_ABOUT = {
   myrrhwood: 'A wavering pad and falling drops',
   ironfall: 'Low brass for a graveyard of ships',
   stormhold: 'A fast arpeggio and a hard pulse under the towers',
-  nullreach: 'A sinking swell in a whole tone haze'
+  nullreach: 'A sinking swell in a whole tone haze',
+  triumph: 'Brass, drums and bells: a march with a written tune'
 };
-function songOrder() { return ['sector'].concat(D.WORLDS.map(function (w) { return w.id; })).filter(function (k, i, a) { return THEMES[k] && a.indexOf(k) === i; }); }
-function songPlace(k) { var w = D.WORLDS.filter(function (q) { return q.id === k; })[0]; return w ? w.name : 'The sector and the ship'; }
+function songOrder() { return ['sector'].concat(D.WORLDS.map(function (w) { return w.id; }), ['triumph']).filter(function (k, i, a) { return THEMES[k] && a.indexOf(k) === i; }); }
+function songPlace(k) { var w = D.WORLDS.filter(function (q) { return q.id === k; })[0]; return w ? w.name : k === 'triumph' ? 'A freed world or the cleared sector' : 'The sector and the ship'; }
 /* what plays now, or what would play here with Music on */
 function songNow() { return S.set.music && MUS.I ? MUS.I.key : themeHere().key; }
 function songsModal() { return songPanel(false); }
@@ -508,7 +626,7 @@ function songPanel(pop) {
       return '<button data-act="song" data-k="' + k + '" class="songrow' + (k === now ? ' on' : '') + '"><span class="snum">' + (i + 1) + '</span>' +
         '<span class="sbody"><b>' + esc(THEMES[k].name) + '</b><small>' + esc(songPlace(k)) + ': ' + esc(SONG_ABOUT[k] || '') + '</small></span><span class="stag">' + tags.join(', ') + '</span></button>';
     }).join('') + '</div>' +
-    '<p class="dim">[ and ] step through the songs on any screen. Every song is built on the spot as you listen, so none of them ends.</p></div>';
+    '<p class="dim">[ and ] step through the songs on any screen. Every song is built on the spot as you listen, so none of them ends. In a fight the fight score comes in over the song in its key: drums first, then strings, snare and brass as the fight heats up.</p></div>';
 }
 /* redraws whatever shows the songs, keeping the list where it was scrolled */
 function songRefresh() {
@@ -800,7 +918,13 @@ function autoShipRow(G) {
     ' <button data-act="autoequip" class="sm">' + (eq ? 'Turn off' : 'Turn on') + '</button></div>' +
     '<div class="boon auto' + (G.autoAug ? '' : ' off') + '"><b>Auto augment: ' + (G.autoAug ? 'on' : 'off') + '.</b> ' +
     'After each drop and each day, every free augment slot is filled: from the shelf first, then bought, what suits the class and then the world ahead, while ' + T.autoKeep + ' RQ stays in the bank.' +
-    ' <button data-act="autoaug" class="sm">' + (G.autoAug ? 'Turn off' : 'Turn on') + '</button></div>';
+    ' <button data-act="autoaug" class="sm">' + (G.autoAug ? 'Turn off' : 'Turn on') + '</button></div>' +
+    '<div class="boon auto' + (G.autoPromo ? '' : ' off') + '"><b>Auto promote: ' + (G.autoPromo ? 'on' : 'off') + '.</b> ' +
+    'After each drop and each day, every trooper who may take the next commission takes it: as far as their experience pays for, then one paid step each while ' + T.autoKeep + ' RQ stays in the bank. NCO ranks still come from level.' +
+    ' <button data-act="autopromo" class="sm">' + (G.autoPromo ? 'Turn off' : 'Turn on') + '</button></div>' +
+    '<div class="boon auto' + (G.autoUp ? '' : ' off') + '"><b>Auto upgrade: ' + (G.autoUp ? 'on' : 'off') + '.</b> ' +
+    'After each drop and each day, the cheapest upgrade in the company is bought again and again, so everyone rises together: a level on any fitted gear, and up-armor for ' + D.UPARMOR.auto.map(function (k) { return D.CLASSES[k].name; }).join(', ') + ', while ' + T.autoUpKeep + ' RQ stays in the bank for ship fittings.' +
+    ' <button data-act="autoup" class="sm">' + (G.autoUp ? 'Turn off' : 'Turn on') + '</button></div>';
 }
 /* shipboard training: drills for everyone aboard up to a cap, and cross-training one trooper at a time */
 function trainRow(G) {
@@ -953,7 +1077,7 @@ function gearBay(id) {
       if (it) {
         var g = D.GEAR[it.k], c = Game.gearUpCost(it), ev = Game.gearEvo(it);
         h += '<div class="augcard on"><div class="ch"><b>' + g.name + ' <span class="uplv">Level ' + it.l + '</span></b><span>' + (ev ? '<span class="evo">' + ev + '</span>' : 'Fitted') + '</span></div><p>' + g.text + '. Now: ' + Game.gearNow(it) + '.</p>' + gearEvoLine(g, it.l) +
-          '<div class="cf"><button data-act="gearoff" data-id="' + id + '" data-slot="' + s + '" class="sm ghost">Take off</button><button data-act="gearup" data-id="' + id + '" data-slot="' + s + '" class="sm' + (G.rq < c ? ' off' : '') + '">' + ((it.l + 1) % 5 === 0 ? 'Evolve' : 'Upgrade') + ' to ' + (it.l + 1) + ', ' + c + ' RQ</button></div></div>';
+          '<div class="cf"><button data-act="gearoff" data-id="' + id + '" data-slot="' + s + '" class="sm ghost">Take off</button><span class="cfb">' + pvBtn('gear', it.k, ' data-tid="' + id + '"') + '<button data-act="gearup" data-id="' + id + '" data-slot="' + s + '" class="sm' + (G.rq < c ? ' off' : '') + '">' + ((it.l + 1) % 5 === 0 ? 'Evolve' : 'Upgrade') + ' to ' + (it.l + 1) + ', ' + c + ' RQ</button></span></div></div>';
       }
       shelf.forEach(function (q, i) {
         if (!D.GEAR[q.k] || D.GEAR[q.k].slot !== s) return;
@@ -963,14 +1087,14 @@ function gearBay(id) {
         var g = D.GEAR[k];
         if (g.slot !== s || (it && it.k === k)) return;
         h += '<div class="augcard"><div class="ch"><b>' + g.name + '</b><span>' + (pref.indexOf(k) >= 0 ? 'Suits a ' + D.CLASSES[t.cls].name : '') + '</span></div><p>' + g.text + '.</p>' + gearEvoLine(g, 0) +
-          '<div class="cf"><span>' + (it ? 'Puts the ' + D.GEAR[it.k].name + ' on the shelf' : '') + '</span><button data-act="gearbuy" data-id="' + id + '" data-k="' + k + '" class="sm' + (G.rq < D.GEAR_COST.buy ? ' off' : '') + '">Buy, ' + D.GEAR_COST.buy + ' RQ</button></div></div>';
+          '<div class="cf"><span>' + (it ? 'Puts the ' + D.GEAR[it.k].name + ' on the shelf' : '') + '</span><span class="cfb">' + pvBtn('gear', k, ' data-tid="' + id + '"') + '<button data-act="gearbuy" data-id="' + id + '" data-k="' + k + '" class="sm' + (G.rq < D.GEAR_COST.buy ? ' off' : '') + '">Buy, ' + D.GEAR_COST.buy + ' RQ</button></span></div></div>';
       });
       h += '</div>';
     });
     var U = D.UPARMOR, ul = t.ua || 0, uc = Game.uaCost(t);
     h += '<h3>Up-armor</h3><div class="auglist"><div class="augcard' + (ul ? ' on' : '') + '"><div class="ch"><b>' + Game.uaName(ul) + (ul ? ' <span class="uplv">Level ' + ul + ' of ' + U.max + '</span>' : '') + '</b><span>On this trooper</span></div>' +
       '<p>Heavier plate fitted to this suit. Every level: +' + Math.round(U.hp * 100) + '% health, ' + Math.round(U.taken * 100) + '% less damage taken, ' + U.spd * 100 + '% slower. From level ' + U.heavyAt + ' the trooper counts as armored: bullets, flame and claws do less, armor piercing and energy weapons more. It stays with the trooper. Now: ' + Game.uaText(ul) + '.</p>' +
-      '<div class="cf"><span>' + (ul < U.max ? 'Next: ' + Game.uaName(ul + 1) : '') + '</span>' + (ul < U.max ? '<button data-act="uparmor" data-id="' + id + '" class="sm' + (G.rq < uc ? ' off' : '') + '">Up-armor to ' + (ul + 1) + ', ' + uc + ' RQ</button>' : '<span class="ok">Top level</span>') + '</div></div></div>';
+      '<div class="cf"><span>' + (ul < U.max ? 'Next: ' + Game.uaName(ul + 1) : '') + '</span><span class="cfb">' + pvBtn('ua', 'ua', ' data-tid="' + id + '"') + (ul < U.max ? '<button data-act="uparmor" data-id="' + id + '" class="sm' + (G.rq < uc ? ' off' : '') + '">Up-armor to ' + (ul + 1) + ', ' + uc + ' RQ</button>' : '<span class="ok">Top level</span>') + '</span></div></div></div>';
     var mc = t.meds || 0, MI = D.ITEMS.medkit;
     h += '<h3>Medipacks</h3><div class="auglist"><div class="augcard' + (mc ? ' on' : '') + '" style="--ac:' + MI.color + '"><div class="ch"><b>Medipacks <span class="uplv">' + mc + ' of ' + T.medCarry + '</span></b><span>Carried into the drop</span></div>' +
       '<p>Each one heals the most hurt trooper within ' + T.medReach + ', the carrier included, by ' + Math.round(T.medHeal * 100) + '% of health. It is used by itself when the carrier falls below ' + Math.round(T.medSelf * 100) + '% health or a squadmate close by below ' + Math.round(T.medOther * 100) + '%, or at once when you press the green badge beside the trooper in the battle list, or select the trooper and press M. Medipacks picked up in the field go in the pouch too, and the ones not used come home.</p>' +
@@ -994,10 +1118,105 @@ function augBay(id) {
         full ? '<button class="sm off" data-act="fit">No free slot</button>' :
         '<button data-act="fit" data-id="' + id + '" data-aug="' + k + '" class="sm' + (!have && G.rq < a.cost ? ' off' : '') + '">' + (have ? 'Fit from the shelf' : 'Fit, ' + a.cost + ' RQ') + '</button>';
       h += '<div class="augcard' + (on ? ' on' : '') + (isRec ? ' rec' : '') + '" style="--ac:' + a.color + '"><div class="ch"><b>' + (isRec ? '<i class="recb" title="Recommended for ' + art(D.CLASSES[t.cls].name) + '">&#9733;</i> ' : '') + a.name + '</b><span>' + (isRec ? '<em class="recb">Recommended for ' + art(D.CLASSES[t.cls].name) + '</em>, ' : '') + D.AUG_KIND[a.kind] + (have ? ', ' + stock[k] + ' on the shelf' : '') + '</span></div>' +
-        '<p>' + a.text + '</p><div class="cf"><span>' + (on ? '<span class="ok">Fitted</span>' : '') + '</span>' + btn + '</div></div>';
+        '<p>' + a.text + '</p><div class="cf"><span>' + (on ? '<span class="ok">Fitted</span>' : '') + '</span><span class="cfb">' + pvBtn('aug', k, ' data-tid="' + id + '"') + btn + '</span></div></div>';
     });
     return h + '</div>';
   };
+}
+
+/* ------------------------------------------------------------------ previews
+   A live look at a call-in, a ship fitting, a class, a gear item, up-armor or an augment before it is bought, from the
+   Preview button beside its buy button or from the gallery: the real battle rules and the real renderer on a small staged
+   field (Game.pvScene, Sim.stage), a button for each level or evolution worth seeing, and a table of the same scene played
+   once for each choice out of sight, one choice a frame. Fittings that change nothing on the field show their numbers.
+   Back returns to the bay or the gallery it came from; Close closes it all. */
+var PV = { b: null, sc: null, cv: null, ui: {}, acc: 0, hold: 0, vi: 0, list: [], rows: [], subj: null, stack: [] };
+var PV_COLS = [['call', 'Call-in kills'], ['evac', 'Taken aboard'], ['kills', 'Kills'], ['dealt', 'Damage'], ['lost', 'Health lost'], ['down', 'Down'], ['clear', 'Field clear']];
+function pvBtn(kind, id, extra) { return '<button data-act="pv" data-k="' + kind + '" data-id="' + id + '"' + (extra || '') + ' class="sm ghost pvb" title="Watch it work on a small field before you buy it">Preview</button>'; }
+function pvFac() { var w = D.WORLDS[S.world || 0]; return w && D.FACTIONS[w.faction] ? w.faction : 'brood'; }
+function up1(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+function pvSubj(sj) {
+  var G = S.G, t = sj.tid ? Game.byId(G, sj.tid) : null, on = t ? ', on ' + rank(t) : '', x, r;
+  sj.t = t;
+  if (sj.kind === 'call') { x = D.SUPPORT[sj.id]; sj.name = x.name; sj.sub = D.CAT_NAME[x.cat]; sj.text = x.text; }
+  else if (sj.kind === 'fit') { x = D.UPGRADES[sj.id]; sj.name = x.name; sj.sub = 'Ship fitting'; sj.text = x.text + (x.per && Game.upMax(sj.id) !== 1 ? ' Each level after the first: ' + x.per + '.' : ''); sj.card = Game.PV_CARD.indexOf(sj.id) >= 0; }
+  else if (sj.kind === 'gear') { x = D.GEAR[sj.id]; sj.cls = t ? t.cls : Game.pvCls('gear', sj.id); sj.name = x.name; sj.sub = D.GEAR_SLOTS[x.slot] + (on || ', on ' + art(D.CLASSES[sj.cls].name)); sj.text = up1(x.text) + '. ' + x.evo.map(function (e, k) { return 'Level ' + 5 * (k + 1) + ', ' + e[0] + ': ' + e[1] + '.'; }).join(' '); }
+  else if (sj.kind === 'ua') { sj.cls = t ? t.cls : Game.pvCls('ua'); sj.name = 'Up-armor'; sj.sub = (on || ', on ' + art(D.CLASSES[sj.cls].name)).slice(2); sj.text = 'Heavier plate fitted to one suit. Every level: +' + Math.round(D.UPARMOR.hp * 100) + '% health, ' + Math.round(D.UPARMOR.taken * 100) + '% less damage taken, ' + D.UPARMOR.spd * 100 + '% slower. From level ' + D.UPARMOR.heavyAt + ' the trooper counts as armored.'; }
+  else if (sj.kind === 'aug') { x = D.AUGMENTS[sj.id]; sj.cls = t ? t.cls : Game.pvCls('aug', sj.id); sj.name = x.name; sj.sub = D.AUG_KIND[x.kind] + (on || ', on ' + art(D.CLASSES[sj.cls].name)); sj.text = x.text; }
+  else { r = sj.ri !== undefined && G.pool[sj.ri] ? G.pool[sj.ri] : null; sj.base = r; if (r) sj.id = r.cls; x = D.CLASSES[sj.id]; sj.name = x.name + (r ? ', ' + r.name : ''); sj.sub = 'Ability: ' + x.ab.name; sj.text = x.text + ' ' + (D.AB_TEXT[x.ab.id] || ''); }
+  return sj;
+}
+function pvOpen(sj) {
+  if (!S.G || S.screen === 'battle' || S.screen === 'orbit') return;
+  if (S.modal === pvGallery) PV.stack.push(pvGallery);
+  else if (S.modal !== pvModal) PV.stack = S.modal ? [S.modal] : [];
+  PV.subj = pvSubj(sj); PV.list = Game.pvVariants(S.G, PV.subj); PV.rows = []; PV.vi = 0;
+  PV.list.forEach(function (v, i) { if (v.next) PV.vi = i; });
+  PV.b = null; PV.cv = null;
+  if (!PV.subj.card) pvBuild();
+  S.modal = pvModal; draw();
+}
+function pvBuild() {
+  PV.sc = Game.pvScene(S.G, PV.subj, PV.list[PV.vi], pvFac()); PV.b = Sim.stage(PV.sc.o); PV.acc = 0; PV.hold = 0;
+  if (PV.cv) R.begin(PV.b);
+}
+/* each frame while a preview is up: one more row of the table, then the scene steps and draws; it plays again when done */
+function pvFrame(dt) {
+  var cv = document.getElementById('pvcv'), bar;
+  if (!cv || S.modal !== pvModal) return;
+  pvStats();
+  if (cv !== PV.cv) { PV.cv = cv; R.attach(cv); R.begin(PV.b); }
+  PV.acc = Math.min(PV.acc + dt, 0.25);
+  while (PV.acc >= STEP && PV.b) {
+    PV.acc -= STEP;
+    if (PV.b.t >= PV.sc.dur) { PV.hold += STEP; if (PV.hold >= 1.5) pvBuild(); continue; }
+    Game.pvScript(PV.b, PV.sc); Sim.step(PV.b, STEP);
+  }
+  R.draw(PV.b, PV.ui, dt);
+  bar = document.getElementById('pvbar'); if (bar) bar.style.width = Math.min(100, 100 * PV.b.t / PV.sc.dur).toFixed(1) + '%';
+}
+function pvStats() {
+  for (var i = 0, el; i < PV.list.length; i++) if (!PV.rows[i]) {
+    PV.rows[i] = Game.pvRun(S.G, PV.subj, PV.list[i], pvFac());
+    el = document.getElementById('pvtab'); if (el) el.innerHTML = pvTable();
+    return;
+  }
+}
+function pvCell(k, v) { return k === 'lost' ? v + '%' : k === 'clear' ? (v < 0 ? 'Not yet' : v.toFixed(1) + ' s') : num(v); }
+function pvTable() {
+  var sj = PV.subj, cols;
+  if (sj.card) return '<table class="pvtab"><tr><th>Choice</th><th>What it gives</th></tr>' + PV.list.map(function (v, i) { return '<tr class="' + (i === PV.vi ? 'on' : '') + (v.now ? ' now' : '') + '"><td>' + esc(v.label) + '</td><td>' + esc(v.note) + '</td></tr>'; }).join('') + '</table>';
+  cols = PV_COLS.filter(function (c) { return PV.rows.some(function (r) { return r && r[c[0]] !== null && r[c[0]] !== undefined; }); });
+  if (!cols.length) cols = PV_COLS.slice(2);
+  return '<table class="pvtab"><tr><th>Choice</th>' + cols.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '</tr>' + PV.list.map(function (v, i) {
+    var r = PV.rows[i];
+    return '<tr class="' + (i === PV.vi ? 'on' : '') + (v.now ? ' now' : '') + '"><td>' + esc(v.label) + '</td>' + (r ? cols.map(function (c) { return '<td>' + pvCell(c[0], r[c[0]]) + '</td>'; }).join('') : '<td colspan="' + cols.length + '" class="dim">Playing it out</td>') + '</tr>';
+  }).join('') + '</table>';
+}
+function pvModal() {
+  var sj = PV.subj, v = PV.list[PV.vi] || {}, h;
+  if (!sj) return '';
+  h = '<h2>Preview: ' + esc(sj.name) + ' <small>' + esc(sj.sub) + '</small></h2><p class="pvtext">' + esc(sj.text) + '</p>';
+  if (!sj.card) h += '<div class="pvwrap"><canvas id="pvcv"></canvas><div class="pvcap"><b>' + esc(v.label) + '</b><small>' + esc(v.note || '') + '</small></div><i class="pvbar" id="pvbar"></i></div>';
+  h += '<div class="pvvar">' + PV.list.map(function (q, i) { return '<button data-act="pvv" data-i="' + i + '" class="sm' + (i === PV.vi ? ' on' : '') + (q.now ? ' now' : '') + '">' + esc(q.label) + '</button>'; }).join('') + '</div>';
+  h += '<div class="pvtw" id="pvtab">' + pvTable() + '</div>';
+  h += '<p class="dim pvfoot">' + (sj.card ? 'This fitting changes nothing you can watch on the field, so here are its numbers at each step.' :
+    'The real battle rules on a small field against ' + D.FACTIONS[pvFac()].name + ', ' + Game.PV_T + ' seconds a run, then it plays again. The table is the same scene played once for each choice. A green line marks what you have now.') + '</p>';
+  return h + '<div class="cf"><span></span><span class="cfb">' + (sj.card ? '' : '<button data-act="pvv" data-i="' + PV.vi + '" class="sm ghost">Play again</button>') + (PV.stack.length ? '<button data-act="pvback" class="sm">Back</button>' : '') + '</span></div>';
+}
+/* everything there is to preview, in one place */
+function pvGallery() {
+  var G = S.G, h = '<h2>Preview gallery <small>see it work before you buy it</small></h2><p>Every call-in, ship fitting, class, gear item, up-armor level and augment, played out with the real battle rules on a small field against ' + D.FACTIONS[pvFac()].name + '. Each preview shows the levels and evolutions side by side, with numbers from the same scene.</p>';
+  function sec(title, kind, ids, nameOf, subOf) {
+    h += '<h3>' + title + '</h3><div class="pvgal">' + ids.map(function (id) { return '<button data-act="pv" data-k="' + kind + '" data-id="' + id + '" class="pvg"><b>' + nameOf(id) + '</b><small>' + subOf(id) + '</small></button>'; }).join('') + '</div>';
+  }
+  sec('Call-ins', 'call', D.SUPPORT_ORDER, function (id) { return D.SUPPORT[id].name; }, function (id) { var L = Game.cupLvl(G, id); return G.unlocked[id] ? (L ? 'Level ' + L : 'Cleared for use') : 'Not cleared yet'; });
+  sec('Ship fittings', 'fit', D.UPGRADE_ORDER, function (id) { return D.UPGRADES[id].name; }, function (id) { var l = Game.upLvl(G, id); return (l ? (Game.upMax(id) === 1 ? 'Fitted' : 'Level ' + l) : 'Not fitted') + (Game.PV_CARD.indexOf(id) >= 0 ? ', numbers' : ''); });
+  sec('Classes', 'cls', D.CLASS_ORDER, function (id) { return D.CLASSES[id].name; }, function (id) { return D.CLASSES[id].ab.name; });
+  sec('Gear', 'gear', D.GEAR_ORDER, function (id) { return D.GEAR[id].name; }, function (id) { return D.GEAR_SLOTS[D.GEAR[id].slot] + ', on ' + art(D.CLASSES[Game.pvCls('gear', id)].name); });
+  sec('Up-armor', 'ua', ['ua'], function () { return 'Up-armor'; }, function () { return 'Levels 1 to ' + D.UPARMOR.max + ', on ' + art(D.CLASSES[Game.pvCls('ua')].name); });
+  sec('Augments', 'aug', D.AUGMENT_ORDER.filter(function (k) { return D.AUGMENTS[k]; }), function (id) { return D.AUGMENTS[id].name; }, function (id) { return D.AUG_KIND[D.AUGMENTS[id].kind] + ', on ' + art(D.CLASSES[Game.pvCls('aug', id)].name); });
+  return h + (PV.stack.length ? '<div class="cf"><span></span><button data-act="pvback" class="sm">Back</button></div>' : '');
 }
 
 /* ------------------------------------------------------------------ ways to win */
@@ -1030,7 +1249,8 @@ function podList(extra) { var G = S.G, l = S.pod.map(function (q) { return Game.
 function packNow(extra) { return Game.packPods(S.G, podList(extra), podCapNow()); }
 
 function barracksTab() {
-  var G = S.G, h = '<h2>Company roster <small>' + G.roster.length + ' of ' + Game.rosterCap(G) + ' bunks</small></h2>';
+  var G = S.G, h = '<h2>Company roster <small>' + G.roster.length + ' of ' + Game.rosterCap(G) + ' bunks</small></h2>' +
+    '<div class="pvhead"><button data-act="pvgal" class="sm">Preview gallery</button><span class="dim">Watch any class, gear item, up-armor level or augment work before you buy it.</span></div>';
   var stock = G.augStock || {}, shelf = D.AUGMENT_ORDER.filter(function (k) { return stock[k] > 0; }).map(function (k) { return D.AUGMENTS[k].name + (stock[k] > 1 ? ' x' + stock[k] : ''); });
   h += '<p class="note">' + STAR + ' <b>Ranks.</b> ' + D.RANK_NAME.join(', ') + ', one rank a level. Officers are a separate commission, one step at a time: ' +
     D.OFFICER.slice(1).map(function (o) { return o.name + ' ' + o.cost + ' RQ' + (o.lvl > D.COMMISSION_LVL ? ' (level ' + o.lvl + ')' : ''); }).join(', ') + '. A Sergeant or above can take the first. Experience earns each step for free (' +
@@ -1047,7 +1267,7 @@ function barracksTab() {
   });
   h += '</div><h2>Requisition <small>new faces every day</small></h2><div class="grid">';
   G.pool.forEach(function (t, i) {
-    h += tcard(t, '<div class="trs">' + D.CLASSES[t.cls].text + '</div><div class="tra"><span></span><button data-act="recruit" data-i="' + i + '"' + (G.rq < t.price ? ' class="off"' : '') + '>Requisition, ' + t.price + ' RQ</button></div>');
+    h += tcard(t, '<div class="trs">' + D.CLASSES[t.cls].text + '</div><div class="tra">' + pvBtn('cls', t.cls, ' data-ri="' + i + '"') + '<button data-act="recruit" data-i="' + i + '"' + (G.rq < t.price ? ' class="off"' : '') + '>Requisition, ' + t.price + ' RQ</button></div>');
   });
   if (!G.pool.length) h += '<p class="dim">Nobody left on the list today.</p>';
   h += '</div>';
@@ -1118,13 +1338,14 @@ function recordsTab() {
 }
 
 function armoryTab() {
-  var G = S.G, h = '<h2>Call-ins <small>bring ' + Game.slotCap(G) + ' on each drop</small></h2>';
+  var G = S.G, h = '<h2>Call-ins <small>bring ' + Game.slotCap(G) + ' on each drop</small></h2>' +
+    '<div class="pvhead"><button data-act="pvgal" class="sm">Preview gallery</button><span class="dim">Watch any call-in, fitting, class, gear item or augment work, level by level, before you buy it.</span></div>';
   h += '<p class="note">Every level of a call-in adds ' + Math.round(D.CUP.per * 100) + '% to its damage and healing and takes ' + Math.round(D.CUP.cd * 100) + '% off its recharge, down to half. Level ' + D.CUP.evo[0] + ' and level ' + D.CUP.evo[1] + ' are evolutions that change how it works. There is no top level.</p><div class="grid">';
   D.SUPPORT_ORDER.forEach(function (id) {
     var s = D.SUPPORT[id], own = G.unlocked[id], L = Game.cupLvl(G, id), ev = D.SUPPORT_EVO[id], c = Game.cupCost(G, id), cdNow = Math.round(s.cd * Math.max(D.CUP.cdMin, 1 - D.CUP.cd * L));
     var evo = ev ? '<div class="evos">' + ev.map(function (e, k) { var at = D.CUP.evo[k], got = L >= at; return '<span class="' + (got ? 'evo' : 'dim') + '" title="' + esc(e[1]) + '">' + (got ? STAR + ' ' : 'Level ' + at + ': ') + e[0] + (got ? '' : ', ' + e[1]) + '</span>'; }).join('') + '</div>' : '';
     h += '<div class="card cat-' + s.cat + (own ? ' own' : '') + '"><div class="ch"><b>' + s.name + (L ? ' <span class="uplv">Level ' + L + '</span>' : '') + '</b><span>' + D.CAT_NAME[s.cat] + '</span></div><p>' + s.text + (L ? ' Power +' + Math.round(D.CUP.per * 100 * L) + '%.' : '') + '</p>' + evo +
-      '<div class="cf"><span>' + s.cp + ' CP, ' + cdNow + ' s recharge</span>' + (own ? '<button data-act="cupbuy" data-id="' + id + '"' + (G.rq < c ? ' class="off"' : '') + '>' + (D.CUP.evo.indexOf(L + 1) >= 0 ? 'Evolve' : 'Upgrade') + ' to ' + (L + 1) + ', ' + c + ' RQ</button>' : '<button data-act="unlock" data-id="' + id + '"' + (G.rq < s.cost ? ' class="off"' : '') + '>Clear for use, ' + s.cost + ' RQ</button>') + '</div></div>';
+      '<div class="cf"><span>' + s.cp + ' CP, ' + cdNow + ' s recharge</span><span class="cfb">' + pvBtn('call', id) + (own ? '<button data-act="cupbuy" data-id="' + id + '"' + (G.rq < c ? ' class="off"' : '') + '>' + (D.CUP.evo.indexOf(L + 1) >= 0 ? 'Evolve' : 'Upgrade') + ' to ' + (L + 1) + ', ' + c + ' RQ</button>' : '<button data-act="unlock" data-id="' + id + '"' + (G.rq < s.cost ? ' class="off"' : '') + '>Clear for use, ' + s.cost + ' RQ</button>') + '</span></div></div>';
   });
   h += '</div><h2>Ship fittings</h2><p class="note">Every fitting evolves twice, and each evolution changes how it works. A fitting with a top level is evolved here once it reaches the top, for the top level\'s price and then half again; one with no top level evolves at level 5 and level 10.</p><div class="grid">';
   D.UPGRADE_ORDER.forEach(function (id) {
@@ -1134,8 +1355,8 @@ function armoryTab() {
     var topBtn = fe && fn < 2 ? '<button data-act="fevo" data-id="' + id + '"' + (G.rq < fc ? ' class="off"' : '') + '>Evolve to ' + fe[fn][0] + ', ' + fc + ' RQ</button>' : '<span class="ok">' + (fe ? 'Fully evolved' : mx > 1 ? 'Top level' : 'Fitted') + '</span>';
     var lv = mx === 1 ? '' : '<span class="uplv">' + (l ? 'Level ' + l + (mx ? ' of ' + mx : '') : mx ? 'Up to level ' + mx : 'No top level') + '</span>';
     h += '<div class="card' + (l ? ' own' : '') + '"><div class="ch"><b>' + u.name + '</b>' + lv + '</div><p>' + u.text + (u.per && mx !== 1 ? ' Each level after the first: ' + u.per + '.' : '') +
-      (!mx ? ' Every fifth level is an evolution and counts three times.' : '') + (evo ? ' <b class="evo">' + evo + '</b>' : '') + '</p>' + evs + '<div class="cf"><span>' + (need ? 'Needs ' + D.UPGRADES[u.need].name : top && fe && fn < 2 ? (mx > 1 ? 'Top level' : 'Fitted') : '') + '</span>' +
-      (top ? topBtn : '<button data-act="buy" data-id="' + id + '"' + (G.rq < c || need ? ' class="off"' : '') + '>' + (l ? 'Level ' + (l + 1) + (!mx && (l + 1) % 5 === 0 ? ', evolves' : '') : 'Fit') + ', ' + c + ' RQ</button>') + '</div></div>';
+      (!mx ? ' Every fifth level is an evolution and counts three times.' : '') + (evo ? ' <b class="evo">' + evo + '</b>' : '') + '</p>' + evs + '<div class="cf"><span>' + (need ? 'Needs ' + D.UPGRADES[u.need].name : top && fe && fn < 2 ? (mx > 1 ? 'Top level' : 'Fitted') : '') + '</span><span class="cfb">' + pvBtn('fit', id) +
+      (top ? topBtn : '<button data-act="buy" data-id="' + id + '"' + (G.rq < c || need ? ' class="off"' : '') + '>' + (l ? 'Level ' + (l + 1) + (!mx && (l + 1) % 5 === 0 ? ', evolves' : '') : 'Fit') + ', ' + c + ' RQ</button>') + '</span></div></div>';
   });
   return h + '</div>';
 }
@@ -1221,7 +1442,7 @@ VIEW.battle = function () {
     '<button data-act="pause" id="bpause" title="Space">Pause</button><button data-act="speed" id="bspeed" title="F">1x</button>' +
     '<button data-act="stance" id="bstance" title="H: tell the squad to push on or to stand where it is">Advance</button>' +
     '<button data-act="auto" id="bauto" title="A: let the ship call strikes for you">Fire control: yours</button>' +
-    '<button data-act="extract" id="bextract" class="danger" title="Abort the drop. Survivors are lifted out after 8 seconds.">Extract</button></div></div>' +
+    '<button data-act="extract" id="bextract" class="danger" title="Abort the drop. An emergency teleport locks on to the survivors and lifts them out after 8 seconds.">Extract</button></div></div>' +
     '<div class="bmid"><div class="squad" id="squad"></div><div class="stage"><canvas id="field"></canvas><div class="banner" id="banner"></div><div class="songpop" id="songpop" hidden></div>' +
     '<div class="orders" id="orders" hidden><div class="olabel" id="olabel"></div><div class="obtns">' +
     D.ORDER_LIST.map(function (k) { var o = D.ORDERS[k]; return '<button data-act="ord" data-id="' + k + '" id="ord-' + k + '" style="--oc:' + o.color + '" title="' + esc(o.text) + '"><b>' + o.name + '</b><small>' + o.key + '</small></button>'; }).join('') +
@@ -1273,7 +1494,9 @@ VIEW.debrief = function () {
     if (r.notes && r.notes.length) h += '<p>' + r.notes.map(esc).join(' ') + '</p>';
     if (r.hired && r.hired.length) h += '<p class="autolist"><b>Auto hire</b><br>' + r.hired.map(esc).join('<br>') + '</p>';
     if (r.equipped && r.equipped.length) h += '<p class="autolist"><b>Auto equip</b>' + r.equipped.map(function (a) { return '<br>' + esc(a.name) + ': ' + esc(a.text) + '.'; }).join('') + '</p>';
+    if (r.promoted && r.promoted.length) h += '<p class="autolist"><b>Auto promote</b>' + r.promoted.map(function (a) { return '<br>' + esc(a.name) + ': ' + esc(a.text) + '.'; }).join('') + '</p>';
     if (r.augmented && r.augmented.length) h += '<p class="autolist"><b>Auto augment</b>' + r.augmented.map(function (a) { return '<br>' + esc(a.name) + ': ' + esc(a.text) + '.'; }).join('') + '</p>';
+    if (r.upgraded && r.upgraded.length) h += '<p class="autolist"><b>Auto upgrade</b>' + r.upgraded.map(function (a) { return '<br>' + esc(a.name) + ': ' + esc(a.text) + '.'; }).join('') + '</p>';
     if (r.trained && r.trained.length) h += '<p class="autolist"><b>Aboard the ship</b>' + r.trained.map(function (a) { return '<br>' + esc(a.name) + ' ' + esc(a.text) + '.'; }).join('') + '</p>';
     if (r.auto && r.auto.length) h += '<p class="autolist"><b>Auto level up</b>' + r.auto.map(function (a) { return '<br>' + esc(a.name) + ': ' + esc(a.text) + '.'; }).join('') + '</p>';
     var up = G.roster.filter(function (t) { return Game.waiting(t).any; });
@@ -1470,7 +1693,11 @@ var ACT = {
   songfollow: function () { S.set.song = null; MUS.gest = true; saveSet(); musicSync(); songRefresh(); songScroll(); toast('Follow the world: each world plays its own theme' + (S.set.music ? '.' : ' once Music is on.')); },
   songmute: function () { S.set.music = !S.set.music; MUS.gest = true; saveSet(); musicSync(); songRefresh(); toast(S.set.music ? 'Music on.' : 'Music off.'); },
   songlist: function () { var p = $('#songpop'); if (!p || (S.screen !== 'battle' && S.screen !== 'orbit')) return ACT.songs(); p.hidden = !p.hidden; if (!p.hidden) { p.innerHTML = songPanel(true); songScroll(); } },
-  closemodal: function (d, el, ev) { if (ev && ev.target !== el && el.classList.contains('modal')) return; S.modal = null; draw(); },
+  closemodal: function (d, el, ev) { if (ev && ev.target !== el && el.classList.contains('modal')) return; S.modal = null; PV.b = null; PV.cv = null; PV.subj = null; PV.stack = []; draw(); },
+  pv: function (d) { pvOpen({ kind: d.k, id: d.id, tid: d.tid ? +d.tid : 0, ri: d.ri !== undefined ? +d.ri : undefined }); },
+  pvgal: function () { if (S.modal !== pvGallery && S.modal !== pvModal) PV.stack = S.modal ? [S.modal] : []; PV.b = null; PV.subj = null; S.modal = pvGallery; draw(); },
+  pvv: function (d) { if (!PV.subj) return; PV.vi = Math.max(0, Math.min(PV.list.length - 1, +d.i || 0)); if (!PV.subj.card) pvBuild(); draw(); },
+  pvback: function () { PV.b = null; PV.cv = null; PV.subj = null; S.modal = PV.stack.pop() || null; draw(); },
   sound: function () { S.set.sound = !S.set.sound; saveSet(); draw(); if (S.set.sound) sound('alert'); },
   music: function () { S.set.music = !S.set.music; MUS.gest = true; saveSet(); draw(); toast(S.set.music ? 'Music on: the sector has its theme, and every world has its own.' : 'Music off.'); },
   autodrop: function () {
@@ -1502,7 +1729,8 @@ var ACT = {
     var a = Game.wait(S.G), xc = a.trained.filter(function (x) { return /^cross-trained/.test(x.text); }), dr = a.trained.filter(function (x) { return /^drilled/.test(x.text); });
     saveGame();
     toast('Day ' + S.G.day + '. The weather has turned.' + (dr.length ? ' ' + count(dr.length, 'trooper') + ' drilled.' : '') + (xc.length ? ' ' + xc.map(function (x) { return x.name + ' ' + x.text; }).join('. ') + '.' : '') +
-      (a.hired.length ? ' Auto hire: ' + a.hired.join(', ') + '.' : '') + (a.equipped.length ? ' Auto equip: ' + count(a.equipped.length, 'trooper') + ' equipped.' : '') + (a.augmented.length ? ' Auto augment: ' + count(a.augmented.length, 'trooper') + ' fitted.' : ''));
+      (a.hired.length ? ' Auto hire: ' + a.hired.join(', ') + '.' : '') + (a.equipped.length ? ' Auto equip: ' + count(a.equipped.length, 'trooper') + ' equipped.' : '') + (a.augmented.length ? ' Auto augment: ' + count(a.augmented.length, 'trooper') + ' fitted.' : '') +
+      (a.promoted.length ? ' Auto promote: ' + a.promoted.map(function (x) { return x.name + ', ' + x.text; }).join('; ') + '.' : '') + (a.upgraded.length ? ' Auto upgrade: ' + count(a.upgraded.length, 'trooper') + ' upgraded.' : ''));
     draw();
   },
   recruit: function (d) { var e = Game.recruit(S.G, +d.i); if (e) toast(e); saveGame(); draw(); },
@@ -1558,6 +1786,16 @@ var ACT = {
   autoequip: function () {
     var G = S.G, list = Game.setAutoEquip(G, !G.autoEquip);
     toast(G.autoEquip ? 'Auto equip is on' + (list.length ? ', and equipped ' + count(list.length, 'trooper') + ' now' : '') + '.' : 'Auto equip is off.');
+    saveGame(); draw();
+  },
+  autopromo: function () {
+    var G = S.G, list = Game.setAutoPromote(G, !G.autoPromo);
+    toast(G.autoPromo ? 'Auto promote is on' + (list.length ? '. ' + list.map(function (a) { return a.name + ', ' + a.text; }).join('. ') : '. Nobody is ready for a commission right now') + '.' : 'Auto promote is off.');
+    saveGame(); draw();
+  },
+  autoup: function () {
+    var G = S.G, list = Game.setAutoUpgrade(G, !G.autoUp);
+    toast(G.autoUp ? 'Auto upgrade is on' + (list.length ? ', and upgraded ' + count(list.length, 'trooper') + ' now' : '. Nothing to buy above ' + T.autoUpKeep + ' RQ right now') + '.' : 'Auto upgrade is off.');
     saveGame(); draw();
   },
   autoaug: function () {
@@ -2276,7 +2514,7 @@ function hud(force) {
   var so = squadOrder(b);
   $('#bstance').textContent = so === 'hold' ? 'All holding' : so === 'push' ? 'All pushing' : 'Mixed orders'; $('#bstance').className = so === 'push' ? '' : 'on';
   $('#bauto').textContent = 'Fire control: ' + (S.auto ? 'ship' : 'yours'); $('#bauto').className = S.auto ? 'on' : '';
-  $('#bextract').textContent = b.extractT >= 0 ? 'Lift in ' + Math.ceil(b.extractT) + ' s' : b.type === 'endless' && b.survived < T.endlessMin ? 'Extract after wave ' + T.endlessMin : (Date.now() < S.extractArm ? 'Confirm extract' : 'Extract');
+  $('#bextract').textContent = b.extractT >= 0 ? 'Teleport in ' + Math.ceil(b.extractT) + ' s' : b.type === 'endless' && b.survived < T.endlessMin ? 'Extract after wave ' + T.endlessMin : (Date.now() < S.extractArm ? 'Confirm extract' : 'Extract');
   /* banner and aim bar */
   var ban = $('#banner'), aim = $('#aim'), txt = '';
   var tap = S.touch ? 'Tap' : 'Click';
@@ -2558,7 +2796,10 @@ function frame(ts) {
   var dt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts;
   if (S.screen === 'battle' && S.b) { tick(dt); R.draw(S.b, S.ui, S.paused ? dt * 0.25 : dt); }
   else if (S.screen === 'orbit' && S.o) { otick(dt); SV.draw(S.o, S.oui, S.paused ? dt * 0.25 : dt); }
-  else { bgDraw(dt, ts / 1000); celeTick(dt); }
+  else {
+    bgDraw(dt, ts / 1000); celeTick(dt);
+    if (PV.b) { try { pvFrame(dt); } catch (e) { PV.b = null; toast('This preview could not be played.'); if (root.console) root.console.error(e); } }
+  }
   root.requestAnimationFrame(frame);
 }
 
@@ -2590,7 +2831,7 @@ function boot() {
     rd.onerror = function () { toast('That file could not be read. Nothing was changed.'); };
     rd.readAsText(f);
   });
-  root.addEventListener('resize', function () { if (S.screen === 'battle') R.layout(); else if (S.screen === 'orbit') SV.layout(); });
+  root.addEventListener('resize', function () { if (S.screen === 'battle') R.layout(); else if (S.screen === 'orbit') SV.layout(); else if (PV.b && PV.cv) R.layout(); });
   /* right click on a call-in button makes it a priority call-in, or takes it off */
   root.document.addEventListener('contextmenu', function (e) {
     var el = e.target && e.target.closest ? e.target.closest('.supb') : null;
@@ -2602,7 +2843,7 @@ function boot() {
     if (e.target && e.target.id === 'slotname') { if (e.key === 'Enter') { e.preventDefault(); ACT.slotnameok({ n: S.naming }); } else if (e.key === 'Escape') ACT.slotnameno(); return; }
     if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) { e.preventDefault(); songStep(e.key === '[' ? -1 : 1); return; }
     if (S.screen === 'orbit' && S.o && !S.modal) { if (!e.ctrlKey && !e.metaKey && !e.altKey) okey(e); return; }
-    if (S.screen !== 'battle' || !S.b) { if (e.key === 'Escape' && S.modal) { S.modal = null; draw(); } return; }
+    if (S.screen !== 'battle' || !S.b) { if (e.key === 'Escape' && S.modal) { if ((S.modal === pvModal || S.modal === pvGallery) && PV.stack.length) ACT.pvback(); else ACT.closemodal(); } return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var b = S.b, k = e.key.toLowerCase();
     if (e.shiftKey && /^Digit[0-9]$/.test(e.code || '')) { var dg = +e.code.slice(5), pid = b.supports[dg ? dg - 1 : 9]; if (pid) togglePrio(pid); }

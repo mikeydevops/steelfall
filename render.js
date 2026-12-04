@@ -8,9 +8,11 @@ var R = SF.Render = {};
 var cv = null, ctx = null, dpr = 1, cw = 0, ch = 0;
 var terrain = null, tctx = null, dark = null, dctx = null;
 var parts = [], tracers = [], floats = [], rings = [], jets = [], beams = [], bolts = [], wxp = [];
+var teles = [], gone = new WeakSet(), lifting = new WeakSet();      /* teleport columns; troopers already lifted out, and ones on their way */
 var shake = 0, flash = 0, time = 0, vs = 1, ts = 1;
 var cam = { x: 0, y: 0, s: 1, vw: W, vh: H, free: 0 };
 var zoom = null, look = null;      /* the view easing out over new ground, and a spot of new ground a panning view shows first */
+var small = false;      /* a preview's staged field (Sim.stage): fitted to the canvas however small it is */
 R.cam = cam;
 
 var PAL = {
@@ -42,7 +44,7 @@ R.layout = function () {
   cw = cv.clientWidth || 800; ch = cv.clientHeight || 450;
   cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
   var s = scaleFor(W, H);
-  if (W !== D.W || H !== D.H) s = Math.min(s, scaleFor(D.W, D.H));      /* a grown field never brings the view in closer than the drop began */
+  if (!small && (W !== D.W || H !== D.H)) s = Math.min(s, scaleFor(D.W, D.H));      /* a grown field never brings the view in closer than the drop began */
   if (zoom) zoom.s1 = s; else cam.s = s;      /* while the view eases out over new ground, the ease owns the scale */
   cam.vw = cw / cam.s; cam.vh = ch / cam.s;
   clampCam();
@@ -61,9 +63,10 @@ R.center = function (x, y) { cam.x = x - cam.vw / 2; cam.y = y - cam.vh / 2; cla
 
 /* ------------------------------------------------------------------ terrain */
 R.begin = function (b) {
-  parts.length = tracers.length = floats.length = rings.length = jets.length = beams.length = bolts.length = 0;
+  parts.length = tracers.length = floats.length = rings.length = jets.length = beams.length = bolts.length = teles.length = 0;
+  gone = new WeakSet(); lifting = new WeakSet();
   shake = 0; flash = 0; cam.free = 0;
-  W = b.W || D.W; H = b.H || D.H; zoom = null; look = null; R.layout();      /* every drop starts on a field of the usual size */
+  W = b.W || D.W; H = b.H || D.H; zoom = null; look = null; small = !!b.stage; R.layout();      /* every drop starts on a field of the usual size */
   paintTerrain(b);
   initWeather(b);
   R.center(W / 2, H / 2);
@@ -356,6 +359,14 @@ function spark(x, y, n, cols, spd, life, size, kind) {
   }
 }
 function floatText(x, y, s, c, big) { floats.push({ x: x, y: y, s: s, c: c, t: 0, big: big }); }
+/* a trooper lifted out by teleport: a column of light, a flash where they stood, sparks that rise; f.u is the unit */
+function teleOut(f) {
+  teles.push({ x: f.x, y: f.y, r: f.r || 9, t: 0, life: 0.95, u: f.u || null });
+  rings.push({ x: f.x, y: f.y, r: 34, c: '#d8b8ff', t: 0, life: 0.5, fill: '#ffffff' });
+  rings.push({ x: f.x, y: f.y, r: 64, c: '#8fe9ff', t: 0, life: 0.8, rev: 1 });
+  for (var i = 0; i < 22 && parts.length < 800; i++) parts.push({ x: f.x + (Math.random() - 0.5) * 18, y: f.y + (Math.random() - 0.5) * 10, vx: (Math.random() - 0.5) * 24, vy: -120 - Math.random() * 280, t: 0, life: 0.5 + Math.random() * 0.5, size: 1.5 + Math.random() * 2.5, c: ['#ffffff', '#d8b8ff', '#8fe9ff', '#b07af0'][i % 4], k: 'glow' });
+  R.sound && R.sound('tele');
+}
 
 function consume(b) {
   var f, i;
@@ -412,7 +423,14 @@ function consume(b) {
         break;
       }
       case 'down': floatText(f.x, f.y - 18, 'MAN DOWN', '#ff5a4a', true); spark(f.x, f.y, 8, ['#ff5a4a', '#ffb0a0'], 90, 0.5, 2.5); R.sound && R.sound('down'); break;
-      case 'text': floatText(f.x, f.y, f.s, f.c); break;
+      case 'text': floatText(f.x, f.y, f.s, f.c, f.big); break;
+      case 'tele': teleOut(f); break;
+      case 'telein':
+        teles.push({ x: f.x, y: f.y, r: 12, t: 0, life: 0.8, inb: true });
+        rings.push({ x: f.x, y: f.y, r: 70, c: '#d8b8ff', t: 0, life: 0.6, rev: 1 }); rings.push({ x: f.x, y: f.y, r: 30, c: '#ffffff', t: 0, life: 0.4, fill: '#ffffff' });
+        for (var ti = 0; ti < 18 && parts.length < 800; ti++) parts.push({ x: f.x + (Math.random() - 0.5) * 30, y: f.y - 60 - Math.random() * 160, vx: 0, vy: 160 + Math.random() * 160, t: 0, life: 0.45, size: 1.5 + Math.random() * 2, c: ['#ffffff', '#d8b8ff', '#8fe9ff'][ti % 3], k: 'glow' });
+        flash = Math.max(flash, 0.12); R.sound && R.sound('tele');
+        break;
       case 'say': floats.push({ x: f.x, y: f.y, s: f.s, c: f.c, t: 0, life: 2.4 }); break;
       case 'ring': rings.push({ x: f.x, y: f.y, r: f.r, c: f.c, t: 0, life: 0.6 }); break;
       case 'flame':
@@ -912,7 +930,7 @@ R.draw = function (b, ui, dt) {
   if (b.items) for (i = 0; i < b.items.length; i++) drawItem(g, b.items[i]);
 
   /* units, back to front */
-  var list = b.units.filter(function (q) { return q.alive && !q.hidden; }).sort(function (a, c2) { return (a.kind === 'struct' ? -1e6 : a.y) - (c2.kind === 'struct' ? -1e6 : c2.y); });
+  var list = b.units.filter(function (q) { return q.alive && !q.hidden && !gone.has(q); }).sort(function (a, c2) { return (a.kind === 'struct' ? -1e6 : a.y) - (c2.kind === 'struct' ? -1e6 : c2.y); });
   for (i = 0; i < list.length; i++) {
     u = list[i];
     if (u.kind === 'trooper') {
@@ -930,6 +948,25 @@ R.draw = function (b, ui, dt) {
     if (u.healTgt) { g.strokeStyle = u.side === 0 ? 'rgba(111,214,154,0.8)' : 'rgba(255,120,100,0.7)'; g.lineWidth = 2; g.beginPath(); g.moveTo(u.x, u.y); g.lineTo(u.healTgt.x, u.healTgt.y); g.stroke(); }
     if (u.ai === 'sniper' && u.sn && u.sn.alive && !u.idle && u.cd < 1.2) { g.strokeStyle = 'rgba(255,60,50,' + (0.7 - u.cd * 0.5) + ')'; g.lineWidth = 1; g.beginPath(); g.moveTo(u.x, u.y); g.lineTo(u.sn.x, u.sn.y); g.stroke(); }
     bars(g, u, b);
+  }
+
+  /* an emergency extract: every trooper is locked on while it counts down, then lifted one by one in a column of light,
+     the first 1.5 s before the end and the last 0.3 s before it; once the drop is over (b.lifted) any left go at once */
+  if (b.extractT >= 0 || b.lifted) {
+    var exT = b.lifted ? -1 : b.extractT, exAll = D.TUNE.extractTime || 8, exTro = [];
+    for (i = 0; i < b.units.length; i++) { u = b.units[i]; if ((u.kind === 'trooper' || (u.kind === 'turret' && u.key === 'drone')) && u.side === 0 && u.alive && !u.hidden) exTro.push(u); }      /* Drone Rigger drones go with the squad */
+    exTro.sort(function (a, c2) { return a.id - c2.id; });
+    for (i = 0; i < exTro.length; i++) {
+      u = exTro[i];
+      if (lifting.has(u)) continue;
+      if (exT <= 1.5 - 1.2 * (exTro.length > 1 ? i / (exTro.length - 1) : 0)) { lifting.add(u); teleOut({ x: u.x, y: u.y, r: u.r, u: u }); flash = Math.max(flash, 0.1); continue; }
+      var exP = Math.max(0, Math.min(1, 1 - exT / exAll)), exR = (u.r + 16 - 7 * exP) * vs, exW = (6 + 9 * exP) * vs;
+      var exG = g.createLinearGradient(u.x, u.y, u.x, u.y - 280);
+      exG.addColorStop(0, 'rgba(176,122,240,' + (0.08 + 0.3 * exP) + ')'); exG.addColorStop(1, 'rgba(176,122,240,0)');
+      g.fillStyle = exG; g.fillRect(u.x - exW, u.y - 280, exW * 2, 280);
+      g.save(); g.setLineDash([6, 5]); g.lineDashOffset = -time * 40; g.strokeStyle = 'rgba(216,184,255,' + (0.35 + 0.55 * exP) + ')'; g.lineWidth = 1.5 + exP; ring(g, u.x, u.y, exR); g.restore();
+      if (Math.random() < 0.08 + 0.4 * exP && parts.length < 800) parts.push({ x: u.x + (Math.random() - 0.5) * exR * 2, y: u.y + (Math.random() - 0.5) * exR, vx: 0, vy: -50 - 90 * exP, t: 0, life: 0.6, size: 1.6 + Math.random() * 1.6, c: Math.random() < 0.5 ? '#d8b8ff' : '#8fe9ff', k: 'glow' });
+    }
   }
 
   /* shells in the air */
@@ -989,6 +1026,23 @@ R.draw = function (b, ui, dt) {
     g.fillStyle = 'rgba(110,210,255,0.45)'; poly(g, [bm.x - bw, bm.y, bm.x + bw, bm.y, tx + bw * 0.4, ty, tx - bw * 0.4, ty]); g.fill();
     g.fillStyle = '#ffffff'; poly(g, [bm.x - bw * 0.4, bm.y, bm.x + bw * 0.4, bm.y, tx + bw * 0.15, ty, tx - bw * 0.15, ty]); g.fill();
     g.fillStyle = '#ffffff'; circle(g, bm.x, bm.y, bm.r * 0.7 * bf);
+    g.globalAlpha = 1;
+  }
+  /* teleport columns: out (a body of light that stretches up and thins) or in (the same, run the other way) */
+  for (i = teles.length - 1; i >= 0; i--) {
+    var tl = teles[i]; tl.t += dt;
+    if (tl.t >= tl.life) { if (tl.u) gone.add(tl.u); teles.splice(i, 1); continue; }
+    var tq = tl.t / tl.life, tw = tl.r * 1.7 * vs * (tq < 0.2 ? tq / 0.2 : 1 - (tq - 0.2) / 0.8), ttop = tl.y - 1000;
+    if (tl.u && tq > 0.3) gone.add(tl.u);      /* the trooper is gone once the light has them */
+    g.globalAlpha = 1 - tq * 0.5;
+    g.fillStyle = 'rgba(176,122,240,0.3)'; g.fillRect(tl.x - tw * 2, ttop, tw * 4, tl.y - ttop);
+    g.fillStyle = 'rgba(143,233,255,0.5)'; g.fillRect(tl.x - tw, ttop, tw * 2, tl.y - ttop);
+    g.fillStyle = '#ffffff'; g.fillRect(tl.x - tw * 0.35, ttop, tw * 0.7, tl.y - ttop);
+    if (tq < 0.6) {
+      var tbq = tq / 0.6, tsq = tl.inb ? 1 - tbq : tbq;
+      g.globalAlpha = tl.inb ? 0.4 + 0.6 * (1 - tbq) : 1 - tbq * 0.5; g.fillStyle = '#ffffff';
+      g.beginPath(); g.ellipse(tl.x, tl.y - 4 - 34 * tsq, Math.max(1, tl.r * (1.3 - 0.95 * tsq) * vs), tl.r * (1.5 + 2.8 * tsq) * vs, 0, 0, 6.2832); g.fill();
+    }
     g.globalAlpha = 1;
   }
   for (i = bolts.length - 1; i >= 0; i--) {
