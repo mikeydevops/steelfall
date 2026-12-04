@@ -1,7 +1,7 @@
 /* Steelfall offline cache. Registered only over https (see index.html).
    Network first, so a new version shows as soon as the phone is online; the cache answers when it is not. */
 'use strict';
-var CACHE = 'steelfall-app-57';
+var CACHE = 'steelfall-app-58';
 var CORE = ['./', './index.html', './style.css', './data.js', './sim.js', './space.js', './game.js', './render.js', './ui.js', './manifest.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png'];
 
